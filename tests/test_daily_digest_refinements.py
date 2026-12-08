@@ -315,7 +315,7 @@ class DailyDigestRefinementTests(unittest.TestCase):
                 "app.pipeline_window": fake_pipeline_window,
                 "app.space_economy": fake_space,
             },
-        ):
+        ), patch("app.xai_client.get_xai_client", return_value=fake_openai.OpenAI()):
             result = generate_daily_digest(return_metadata=True)
 
         self.assertEqual(result["content"], misplaced_html)
@@ -530,7 +530,7 @@ class DailyDigestRefinementTests(unittest.TestCase):
                 "app.pipeline_window": fake_pipeline_window,
                 "app.space_economy": fake_space,
             },
-        ):
+        ), patch("app.xai_client.get_xai_client", return_value=fake_openai.OpenAI()):
             result = generate_daily_digest(return_metadata=True)
 
         self.assertEqual(result["content"], repetitive_html)
@@ -673,7 +673,7 @@ class DailyDigestRefinementTests(unittest.TestCase):
                 "app.pipeline_window": fake_pipeline_window,
                 "app.space_economy": fake_space,
             },
-        ):
+        ), patch("app.xai_client.get_xai_client", return_value=fake_openai.OpenAI()):
             result = generate_daily_digest(return_metadata=True)
 
         self.assertEqual(validate_daily_digest_html(result["content"]), [])
@@ -803,7 +803,7 @@ class DailyDigestRefinementTests(unittest.TestCase):
                 "app.pipeline_window": fake_pipeline_window,
                 "app.space_economy": fake_space,
             },
-        ):
+        ), patch("app.xai_client.get_xai_client", return_value=fake_openai.OpenAI()):
             result = generate_daily_digest(return_metadata=True)
 
         self.assertEqual(result["generation_mode"], "deterministic_fallback")

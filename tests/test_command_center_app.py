@@ -19,12 +19,12 @@ def _free_port() -> int:
 
 
 class CommandCenterAppTests(unittest.TestCase):
-    def test_app_shows_missing_key_state_without_calling_openai(self):
+    def test_app_shows_missing_key_state_without_an_api_key(self):
         db_path = REPO_ROOT / "data" / "command_center_test.db"
         script = """
 import os
 from pathlib import Path
-os.environ["OPENAI_API_KEY"] = ""
+os.environ["XAI_API_KEY"] = ""
 os.environ["AI_SIGNAL_DISABLE_GCP_SECRETS"] = "1"
 os.environ["AI_SIGNAL_DISABLE_AUTOREFRESH"] = "1"
 os.environ["DB_URL"] = "sqlite:///%s"
@@ -35,7 +35,7 @@ if app.exception:
     raise SystemExit("App exception: " + " | ".join(str(item.value) for item in app.exception))
 error_text = " ".join(getattr(item, "value", "") for item in app.error)
 title_text = " ".join(getattr(item, "value", "") for item in app.title)
-if "OPENAI_API_KEY is not set" not in error_text:
+if "XAI_API_KEY is not set" not in error_text:
     raise SystemExit("Missing key state was not shown: " + error_text)
 if "AI Signal Command Center" not in title_text:
     raise SystemExit("Title was not shown: " + title_text)
@@ -56,7 +56,7 @@ print("APPTEST_OK")
     def test_headless_server_passes_health_check_without_an_api_key(self):
         port = _free_port()
         env = os.environ.copy()
-        env["OPENAI_API_KEY"] = ""
+        env["XAI_API_KEY"] = ""
         env["AI_SIGNAL_DISABLE_GCP_SECRETS"] = "1"
         env["AI_SIGNAL_DISABLE_AUTOREFRESH"] = "1"
         env["STREAMLIT_BROWSER_GATHER_USAGE_STATS"] = "false"

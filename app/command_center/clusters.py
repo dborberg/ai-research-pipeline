@@ -10,7 +10,7 @@ import streamlit as st
 
 from app.cluster_schema import normalize_cluster_df
 from app.db import get_articles_by_ids, get_cluster_history, get_database_state_token, get_weekly_clusters, save_weekly_clusters
-from app.reporting import get_openai_client
+from app.xai_client import get_fast_xai_client
 from app.velocity import apply_velocity_metrics, compute_velocity
 from run_weekly_pipeline import cluster_articles, get_weekly_articles
 
@@ -156,13 +156,13 @@ def load_articles_by_ids(article_ids, db_version):
 def load_runtime_clusters(week_start, api_key, db_version):
     _ = db_version
     if not api_key:
-        raise RuntimeError("OPENAI_API_KEY must be set to compute runtime clusters.")
+        raise RuntimeError("XAI_API_KEY must be set to compute runtime clusters.")
 
     articles = load_articles(week_start, db_version)
     if not articles:
         return build_cluster_dataframe([], week_start)
 
-    client = get_openai_client(api_key)
+    client = get_fast_xai_client(api_key)
     clusters = prepare_clusters(cluster_articles(client, articles))
     save_weekly_clusters(week_start, clusters)
     return build_cluster_dataframe(clusters, week_start)

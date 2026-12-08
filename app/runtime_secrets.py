@@ -77,6 +77,14 @@ def get_openai_api_key(default=None, *, allow_gcp_fallback=True):
     )
 
 
+def get_xai_api_key(default=None, *, allow_gcp_fallback=True):
+    return get_secret(
+        "XAI_API_KEY",
+        default=default,
+        allow_gcp_fallback=allow_gcp_fallback,
+    )
+
+
 def get_email_settings(*, allow_gcp_fallback=True):
     sender_email = get_secret("EMAIL_USER", allow_gcp_fallback=allow_gcp_fallback)
     receiver_email = get_secret("EMAIL_TO", allow_gcp_fallback=allow_gcp_fallback)

@@ -63,11 +63,11 @@ class ReportGenerationRetryTests(unittest.TestCase):
     def test_responses_failure_falls_back_to_chat_completions(self):
         primary = _Client(RuntimeError("responses down"))
         fallback = _Client(RuntimeError("unused"), chat_action="Analysis: fallback report")
-        with patch("scripts.generate_sector_report.get_openai_client", return_value=fallback):
+        with patch("scripts.generate_sector_report.get_xai_client", return_value=fallback):
             report = generate_with_fallback(
                 client=primary,
                 api_key="test-key",
-                model="gpt-test",
+                model="grok-test",
                 max_output_tokens=100,
                 output_format="markdown",
                 system_prompt="system",
@@ -81,12 +81,12 @@ class ReportGenerationRetryTests(unittest.TestCase):
     def test_both_apis_fail_with_a_combined_error(self):
         primary = _Client(RuntimeError("responses down"))
         fallback = _Client(RuntimeError("unused"), chat_action=RuntimeError("chat down"))
-        with patch("scripts.generate_sector_report.get_openai_client", return_value=fallback):
+        with patch("scripts.generate_sector_report.get_xai_client", return_value=fallback):
             with self.assertRaisesRegex(RuntimeError, "Responses API failed"):
                 generate_with_fallback(
                     client=primary,
                     api_key="test-key",
-                    model="gpt-test",
+                    model="grok-test",
                     max_output_tokens=100,
                     output_format="markdown",
                     system_prompt="system",

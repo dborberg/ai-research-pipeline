@@ -18,8 +18,9 @@ if str(REPO_ROOT) not in sys.path:
 load_dotenv(REPO_ROOT / ".env")
 
 from app.db import get_sqlite_db_path, init_db
-from app.reporting import get_openai_client, save_text_output
-from app.runtime_secrets import get_openai_api_key
+from app.reporting import save_text_output
+from app.runtime_secrets import get_xai_api_key
+from app.xai_client import get_xai_client
 from app.source_archive import load_daily_digest_file, load_daily_source_snapshot
 from app.pipeline_window import PIPELINE_WINDOW_END_ENV, PIPELINE_WINDOW_START_ENV
 from run_weekly_pipeline import (
@@ -127,9 +128,9 @@ def _prepare_replay_database(replay_root: Path) -> str:
 
 
 def replay_weekly_reports(week_ending: date, *, debug_weekly_scoring: bool = False):
-    api_key = get_openai_api_key(default="")
+    api_key = get_xai_api_key(default="")
     if not api_key:
-        raise RuntimeError("OPENAI_API_KEY must be set")
+        raise RuntimeError("XAI_API_KEY must be set")
 
     replay_root = REPO_ROOT / "outputs" / "replay" / week_ending.isoformat()
     daily_output_dir = replay_root / "daily"
@@ -143,7 +144,7 @@ def replay_weekly_reports(week_ending: date, *, debug_weekly_scoring: bool = Fal
     try:
         os.environ["DB_URL"] = _prepare_replay_database(replay_root)
         init_db()
-        client = get_openai_client(api_key)
+        client = get_xai_client(api_key)
 
         for target_date in _week_dates(week_ending):
             window_start, window_end = _build_utc_window_for_central_date(target_date)

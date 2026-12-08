@@ -27,9 +27,11 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Put `OPENAI_API_KEY` in the environment or in `.env`. Do not commit that file. Stored clusters still load when the key is missing. Sector reports, runtime clustering, and weekly replay need the key. Saved HTML and markdown reports, with their prompt packages, are written to `out/streamlit/` and can be reopened from the Saved Reports workspace.
+Put `XAI_API_KEY` in the environment or in `.env`. Do not commit that file. Stored clusters still load when the key is missing. Sector reports, runtime clustering, and weekly replay need the key. Optional overrides are `XAI_REASONING_MODEL` (default `grok-4.7`) and `XAI_FAST_MODEL` (default `grok-4.3`). Saved HTML and markdown reports, with their prompt packages, are written to `out/streamlit/` and can be reopened from the Saved Reports workspace.
 
-Report generation asks OpenAI for semantic HTML, then applies email styling in code. After generation, uncited figures, quotations, and source attributions are removed unless the same text is present in the supplied source material. Analysis is labeled as analysis.
+Report generation calls xAI's Responses API, then applies email styling in code. After generation, uncited figures, quotations, and source attributions are removed unless the same text is present in the supplied source material. Analysis is labeled as analysis.
+
+The daily, weekly, and monthly digest jobs in this repo are legacy and were not moved. They still contain their previous model-client code.
 
 ## Runtime Secrets
 

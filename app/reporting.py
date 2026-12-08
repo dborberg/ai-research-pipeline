@@ -2,8 +2,6 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from openai import OpenAI
-
 from app.db import fetch_daily_digests, fetch_top_articles, fetch_weekly_digests
 from app.source_archive import load_weekly_digests_from_files
 from app.runtime_secrets import get_openai_api_key
@@ -16,6 +14,8 @@ OPENAI_TEXT_RETRY_MAX_TOKENS = 7500
 
 
 def get_openai_client(api_key=None):
+    from openai import OpenAI
+
     resolved_api_key = api_key or get_openai_api_key()
     return OpenAI(
         api_key=resolved_api_key,
@@ -193,7 +193,7 @@ def call_chat_model(
             request_prompt = f"{request_prompt}\n\nREVISION FEEDBACK:\n{revision_feedback}"
 
         response = request_client.chat.completions.create(
-            model=MODEL_NAME,
+            model=getattr(request_client, "xai_model", None) or MODEL_NAME,
             messages=[
                 {"role": "system", "content": system_prompt.strip()},
                 {"role": "user", "content": request_prompt},

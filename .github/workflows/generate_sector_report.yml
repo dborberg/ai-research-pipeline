@@ -114,9 +114,9 @@ on:
         default: ""
         type: string
       model:
-        description: "OpenAI model used to generate the final report"
+        description: "xAI model used to generate the final report"
         required: false
-        default: "gpt-5.5"
+        default: "grok-4.7"
         type: string
 
 permissions:
@@ -147,7 +147,7 @@ jobs:
           project_id: ${{ env.PROJECT_ID }}
 
       - name: Export runtime secrets from GCP
-        run: bash scripts/export_gcp_runtime_secrets.sh
+        run: bash scripts/export_gcp_runtime_secrets.sh XAI_API_KEY EMAIL_USER EMAIL_PASSWORD EMAIL_TO
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -163,8 +163,8 @@ jobs:
 
       - name: Validate required secrets
         run: |
-          if [[ -z "${OPENAI_API_KEY}" ]]; then
-            echo "OPENAI_API_KEY secret is required to generate the sector report."
+          if [[ -z "${XAI_API_KEY}" ]]; then
+            echo "XAI_API_KEY secret is required to generate the sector report."
             exit 1
           fi
           if [[ -z "${EMAIL_USER}" || -z "${EMAIL_PASSWORD}" || -z "${EMAIL_TO}" ]]; then

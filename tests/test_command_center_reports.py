@@ -42,7 +42,7 @@ class SectorReportPackageTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             directory = Path(tmp)
             with patch("app.command_center.generation.generate_with_fallback", side_effect=fake_fallback), patch(
-                "app.command_center.generation.get_openai_client",
+                "app.command_center.generation.get_xai_client",
                 return_value=object(),
             ), patch("app.command_center.generation.STREAMLIT_OUTPUT_DIR", directory):
                 result = generate_sector_report_package(
@@ -55,7 +55,7 @@ class SectorReportPackageTests(unittest.TestCase):
                     style_notes="",
                     theme="",
                     user_special_instructions="",
-                    model="gpt-test",
+                    model="grok-test",
                     output_format="markdown",
                 )
 
