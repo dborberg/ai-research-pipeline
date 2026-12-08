@@ -21,7 +21,16 @@ def render_saved_reports(output_dir: Path | None = None) -> None:
         return
 
     labels = [report.label for report in reports]
-    selected_label = st.selectbox("Open a saved report", options=labels)
+    requested = st.session_state.pop("open_saved_report", None)
+    if requested:
+        wanted_name = Path(str(requested)).name
+        for report in reports:
+            if report.report_path.name == wanted_name or str(report.report_path) == str(requested):
+                st.session_state["saved_report_choice"] = report.label
+                break
+    if st.session_state.get("saved_report_choice") not in labels:
+        st.session_state["saved_report_choice"] = labels[0]
+    selected_label = st.selectbox("Open a saved report", options=labels, key="saved_report_choice")
     selected = next(report for report in reports if report.label == selected_label)
     report_text = selected.report_path.read_text(encoding="utf-8", errors="replace")
     st.caption(f"Report file: {selected.report_path.name}")

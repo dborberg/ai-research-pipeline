@@ -5,6 +5,7 @@ __pycache__/
 pipeline.log
 logs/
 data/*.db
+data/jobs/
 data/ai_research.db
 data/.last_refresh
 data/streamlit_ui_state.json

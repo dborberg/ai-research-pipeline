@@ -13,6 +13,7 @@ from app.command_center.clusters import get_db_version
 from app.command_center.constants import API_KEY_MISSING_MESSAGE, API_KEY_READY_MESSAGE, WORKSPACE_OPTIONS
 from app.command_center.pages.dashboard import render_signal_dashboard
 from app.command_center.pages.history_page import render_saved_reports
+from app.command_center.pages.jobs import render_report_jobs_panel
 from app.command_center.pages.replay import render_weekly_replay_launcher
 from app.command_center.pages.sector import render_sector_report_launcher
 from app.command_center.secrets import resolve_api_key
@@ -65,6 +66,7 @@ def main() -> None:
     restore_widget_value(STATE_PATH, "workspace_view", WORKSPACE_OPTIONS[0], WORKSPACE_OPTIONS)
     view = st.radio("Workspace", options=WORKSPACE_OPTIONS, horizontal=True, key="workspace_view")
     save_ui_state(STATE_PATH, {"workspace_view": view})
+    render_report_jobs_panel()
 
     if view == "Sector Report Launcher":
         render_sector_report_launcher(api_key, STATE_PATH)

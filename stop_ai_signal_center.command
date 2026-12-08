@@ -27,6 +27,15 @@ if [[ -f "$PID_FILE" ]]; then
   rm -f "$PID_FILE"
 fi
 
+WORKER_PID_DIR="$LOG_DIR/workers"
+if [[ -d "$WORKER_PID_DIR" ]]; then
+  for pid_file in "$WORKER_PID_DIR"/*.pid; do
+    [[ -e "$pid_file" ]] || continue
+    stop_pid "$(cat "$pid_file")"
+    rm -f "$pid_file"
+  done
+fi
+
 port_pid="$(lsof -ti tcp:"$APP_PORT" -sTCP:LISTEN 2>/dev/null || true)"
 if [[ -n "$port_pid" ]]; then
   stop_pid "$port_pid"

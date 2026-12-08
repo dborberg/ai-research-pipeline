@@ -17,13 +17,12 @@ if str(REPO_ROOT) not in sys.path:
 
 from app.claim_guard import ClaimGuardResult, apply_claim_guard
 from app.runtime_secrets import get_xai_api_key
-from app.xai_client import XAIClient, reasoning_model_name
+from app.xai_client import XAIClient, reasoning_model_name, report_timeout_seconds
 
 
 DEFAULT_MODEL = reasoning_model_name()
 DEFAULT_MAX_OUTPUT_TOKENS = 2800
 FRONTIER_MAX_OUTPUT_TOKENS = 3600
-XAI_REQUEST_TIMEOUT_SECONDS = 90.0
 GENERATION_ATTEMPTS = 3
 DEFAULT_OUTPUT_FORMAT = "markdown"
 FRONTIER_REQUIRED_HEADINGS = [
@@ -53,7 +52,7 @@ def get_xai_client(api_key: str):
     return XAIClient(
         api_key=api_key,
         model=reasoning_model_name(),
-        timeout=XAI_REQUEST_TIMEOUT_SECONDS,
+        timeout=report_timeout_seconds(),
         max_retries=0,
     )
 

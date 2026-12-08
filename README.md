@@ -210,6 +210,10 @@ The start app wraps [launch_ai_signal_center.command](/Users/davidborberg/ai-res
 
 The Streamlit app also persists the last-used workspace selection locally, so reopening the launcher returns you to the most recent workspace view.
 
+Sector reports, cross-sector reports, and weekly replays are queued from the command center and run in a detached worker process. Closing the browser tab does not cancel them. Job status is stored in `data/jobs/jobs.sqlite` (`AI_SIGNAL_JOBS_DB` overrides that path), worker process ids are stored in `logs/workers/`, and finished sector reports still land in Saved Reports (`out/streamlit`). The Report jobs panel refreshes every few seconds while a job is running. On macOS the worker posts a Notification Center message when a job finishes; that call is skipped on other operating systems and during tests. Set `AI_SIGNAL_DISABLE_NOTIFICATIONS=1` to silence it. The stop launcher ends both the Streamlit server and any worker whose pid file is still present. The next time the app starts, a job left in `running` after its worker process has disappeared is marked failed.
+
+Long report calls use `XAI_TIMEOUT_SECONDS` (default 300 seconds) per xAI request. Shorter command-center calls keep the 90 second client default. Report generation still retries transient failures.
+
 If you want the app somewhere else, pass a target directory:
 
 ```bash

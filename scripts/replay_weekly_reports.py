@@ -20,7 +20,7 @@ load_dotenv(REPO_ROOT / ".env")
 from app.db import get_sqlite_db_path, init_db
 from app.reporting import save_text_output
 from app.runtime_secrets import get_xai_api_key
-from app.xai_client import get_xai_client
+from app.xai_client import get_xai_client, report_timeout_seconds
 from app.source_archive import load_daily_digest_file, load_daily_source_snapshot
 from app.pipeline_window import PIPELINE_WINDOW_END_ENV, PIPELINE_WINDOW_START_ENV
 from run_weekly_pipeline import (
@@ -144,7 +144,7 @@ def replay_weekly_reports(week_ending: date, *, debug_weekly_scoring: bool = Fal
     try:
         os.environ["DB_URL"] = _prepare_replay_database(replay_root)
         init_db()
-        client = get_xai_client(api_key)
+        client = get_xai_client(api_key, timeout=report_timeout_seconds())
 
         for target_date in _week_dates(week_ending):
             window_start, window_end = _build_utc_window_for_central_date(target_date)
