@@ -23,5 +23,7 @@ If Realistic Investable Impact, emphasize practical public-market translation an
 If Frontier Possibilities, emphasize plausible future capabilities, workflows, products, services, customer experiences, operating models, and system behaviors.
 If Combined, balance both.
 
+Follow the evidence rules. Label analysis with "Analysis:". Do not invent numbers, quotations, company facts, or sources. A current fact may appear only as "Reported:" with a citation to supplied source material.
+
 Additional Source Material or Theme Adapter:
 {{source_material}}

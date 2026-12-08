@@ -7,6 +7,7 @@ feedparser
 newspaper3k
 lxml<5
 lxml_html_clean
-streamlit
+streamlit>=1.39
 streamlit-autorefresh
+plotly>=5.20
 psycopg[binary]

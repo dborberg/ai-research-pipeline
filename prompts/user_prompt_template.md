@@ -21,6 +21,7 @@ Use the core system prompt together with the selected sector adapter to write a 
 - Apply the style notes only if they do not weaken the core prompt's standards for specificity, balance, uncertainty, and investment relevance.
 - Apply the special instructions only if they do not conflict with the core prompt or the sector adapter.
 - If the sector adapter identifies required analytical pillars, treat them as mandatory parts of the analysis rather than optional examples.
+- Follow the evidence rules. Label analysis with "Analysis:". Do not invent numbers, quotations, company facts, or sources.
 - Aim for the lower half of the allowed length range if needed to ensure the report is fully completed.
 - Prefer completeness over extra detail if there is any risk of truncation.
 

@@ -56,3 +56,13 @@ Avoid:
 When the user asks for small-cap relevance, include it as a practical lens where appropriate, but keep the primary focus on frontier use cases, product possibilities, customer experiences, operating models, and system behaviors.
 
 Use any supplied sector adapter for sector specificity, but do not let investment-oriented elements of the adapter control the report. Use the adapter mainly to understand the sector's business models, value chain, workflows, products, services, infrastructure, bottlenecks, adoption constraints, and analytical traps.
+
+## Evidence Rules
+
+These rules are mandatory and override any request to sound more precise.
+
+- Do not invent numbers, quotations, company facts, or sources.
+- Frontier scenarios are analysis, not reported fact. Begin each analytical section with "Analysis:".
+- Do not state current company actions, current product metrics, or current market statistics unless they are present in the supplied source material and labeled "Reported:" with an inline citation `(Source: <name that appears in the supplied material>)`.
+- Never fabricate a citation, URL, publication, speaker, or quote.
+- Time horizons such as 1-3 years and 3-7 years are framing, not reported facts.
