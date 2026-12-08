@@ -14,7 +14,7 @@ from scripts.generate_sector_report import (
     generate_with_fallback,
     get_max_output_tokens_for_mode,
     get_missing_frontier_headings,
-    get_openai_client,
+    get_xai_client,
     grounding_text_for_package,
 )
 from scripts.generate_sector_report import FRONTIER_MAX_OUTPUT_TOKENS
@@ -102,7 +102,7 @@ def generate_sector_report_package(
             on_progress(message)
 
     if not api_key:
-        raise RuntimeError("OPENAI_API_KEY must be set to generate a sector report.")
+        raise RuntimeError("XAI_API_KEY must be set to generate a sector report.")
 
     progress("Building the prompt package.")
     focus_instruction = build_focus_instruction(
@@ -125,10 +125,10 @@ def generate_sector_report_package(
         theme=theme,
     )
     prompt_package = str(prompt_components["prompt_package"])
-    client = get_openai_client(api_key)
+    client = get_xai_client(api_key)
     max_output_tokens = get_max_output_tokens_for_mode(report_mode)
 
-    progress("Calling OpenAI. The Responses API is tried first, then Chat Completions.")
+    progress("Calling xAI. The Responses API is tried first, then Chat Completions.")
     report = generate_with_fallback(
         client=client,
         api_key=api_key,
@@ -200,7 +200,7 @@ def generate_cross_sector_report_package(
             on_progress(message)
 
     if not api_key:
-        raise RuntimeError("OPENAI_API_KEY must be set to generate a cross-sector report.")
+        raise RuntimeError("XAI_API_KEY must be set to generate a cross-sector report.")
 
     progress("Building the cross-sector prompt package.")
     small_cap_lens = (
@@ -219,10 +219,10 @@ def generate_cross_sector_report_package(
         source_material=source_material,
     )
     prompt_package = str(prompt_components["prompt_package"])
-    client = get_openai_client(api_key)
+    client = get_xai_client(api_key)
     normalized_mode = str(prompt_components["report_mode"])
 
-    progress("Calling OpenAI. The Responses API is tried first, then Chat Completions.")
+    progress("Calling xAI. The Responses API is tried first, then Chat Completions.")
     report = generate_with_fallback(
         client=client,
         api_key=api_key,

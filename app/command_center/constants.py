@@ -6,11 +6,11 @@ from __future__ import annotations
 DEFAULT_AUDIENCE = "financial advisors and investment professionals"
 DEFAULT_TIME_HORIZON = "1-3 years and 3-7 years"
 API_KEY_MISSING_MESSAGE = (
-    "OPENAI_API_KEY is not set. Add it to the environment or a local .env file. "
+    "XAI_API_KEY is not set. Add it to the environment or a local .env file. "
     "Stored dashboard clusters still load. Sector reports, runtime clustering, and weekly replay "
     "stay unavailable until a key is present."
 )
-API_KEY_READY_MESSAGE = "OpenAI key loaded from the environment or .env."
+API_KEY_READY_MESSAGE = "xAI key loaded from the environment or .env."
 WORKSPACE_OPTIONS = [
     "Signal Dashboard",
     "Sector Report Launcher",

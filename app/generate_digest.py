@@ -189,28 +189,23 @@ def generate_daily_digest(report_date=None, return_metadata=False):
     from datetime import datetime, timedelta
     from html import unescape
     from zoneinfo import ZoneInfo
-    from openai import APITimeoutError, OpenAI
     from sqlalchemy import text
 
     from app.branding import DAILY_TITLE
     from app.db import get_engine
     from app.pipeline_window import get_pipeline_window
-    from app.runtime_secrets import get_openai_api_key
     from app.space_economy import (
         SPACE_ECONOMY_FILTER_PROMPT,
         calculate_space_economy_theme_active,
         ensure_space_metadata,
         format_space_metadata_lines,
     )
+    from app.xai_client import XAITimeoutError, get_xai_client
 
     _CENTRAL_TZ = ZoneInfo("America/Chicago")
     digest_token_budget = 6000
-    digest_request_timeout = float(os.getenv("OPENAI_DIGEST_TIMEOUT_SECONDS", "150"))
-    client = OpenAI(
-        api_key=get_openai_api_key(),
-        timeout=digest_request_timeout,
-        max_retries=0,
-    )
+    digest_request_timeout = float(os.getenv("XAI_DIGEST_TIMEOUT_SECONDS", "150"))
+    client = get_xai_client(timeout=digest_request_timeout, max_retries=0)
 
     # -----------------------------
     # GET ARTICLES
@@ -2288,7 +2283,7 @@ def generate_daily_digest(report_date=None, return_metadata=False):
 
         try:
             response = client.chat.completions.create(
-                model="gpt-5.5",
+                model=getattr(client, "xai_model", None),
                 messages=[
                     {"role": "system", "content": system_prompt.strip()},
                     {"role": "user", "content": request_prompt}
@@ -2296,7 +2291,7 @@ def generate_daily_digest(report_date=None, return_metadata=False):
                 max_completion_tokens=profile["max_completion_tokens"],
                 timeout=profile["timeout"],
             )
-        except APITimeoutError:
+        except XAITimeoutError:
             if attempt == len(generation_profiles):
                 if best_effort_content and not _has_blocking_quality_issue(best_effort_issues):
                     print(

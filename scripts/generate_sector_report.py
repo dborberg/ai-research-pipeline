@@ -16,15 +16,15 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from app.claim_guard import ClaimGuardResult, apply_claim_guard
-from app.runtime_secrets import get_openai_api_key
+from app.runtime_secrets import get_xai_api_key
+from app.xai_client import XAIClient, reasoning_model_name
 
 
-DEFAULT_MODEL = "gpt-5.5"
+DEFAULT_MODEL = reasoning_model_name()
 DEFAULT_MAX_OUTPUT_TOKENS = 2800
 FRONTIER_MAX_OUTPUT_TOKENS = 3600
-OPENAI_REQUEST_TIMEOUT_SECONDS = 90.0
-OPENAI_MAX_RETRIES = 5
-OPENAI_GENERATION_ATTEMPTS = 3
+XAI_REQUEST_TIMEOUT_SECONDS = 90.0
+GENERATION_ATTEMPTS = 3
 DEFAULT_OUTPUT_FORMAT = "markdown"
 FRONTIER_REQUIRED_HEADINGS = [
     "Executive Summary",
@@ -47,19 +47,14 @@ FRONTIER_SECTION_BUDGET_GUIDANCE = (
 )
 
 
-def get_openai_client(api_key: str):
-    try:
-        from openai import OpenAI
-    except ModuleNotFoundError as exc:
-        raise RuntimeError(
-            "The openai package is required for report generation. "
-            "Install project requirements before calling generation functions."
-        ) from exc
-
-    return OpenAI(
+def get_xai_client(api_key: str):
+    if not api_key:
+        raise RuntimeError("XAI_API_KEY must be set to generate a sector report.")
+    return XAIClient(
         api_key=api_key,
-        timeout=OPENAI_REQUEST_TIMEOUT_SECONDS,
-        max_retries=OPENAI_MAX_RETRIES,
+        model=reasoning_model_name(),
+        timeout=XAI_REQUEST_TIMEOUT_SECONDS,
+        max_retries=0,
     )
 
 
@@ -75,7 +70,7 @@ def get_max_output_tokens_for_prompt(prompt_package: str) -> int:
     return DEFAULT_MAX_OUTPUT_TOKENS
 
 
-def is_transient_openai_error(exc: BaseException) -> bool:
+def is_transient_model_error(exc: BaseException) -> bool:
     status = getattr(exc, "status_code", None)
     if status is not None:
         return status in {408, 409, 429, 500, 502, 503, 504}
@@ -105,13 +100,13 @@ def is_transient_openai_error(exc: BaseException) -> bool:
 
 def _retry_call(operation):
     last_error = None
-    for attempt in range(1, OPENAI_GENERATION_ATTEMPTS + 1):
+    for attempt in range(1, GENERATION_ATTEMPTS + 1):
         try:
             return operation()
         except Exception as exc:
             last_error = exc
-            if attempt >= OPENAI_GENERATION_ATTEMPTS or not is_transient_openai_error(exc):
-                if attempt >= OPENAI_GENERATION_ATTEMPTS and is_transient_openai_error(exc):
+            if attempt >= GENERATION_ATTEMPTS or not is_transient_model_error(exc):
+                if attempt >= GENERATION_ATTEMPTS and is_transient_model_error(exc):
                     raise RuntimeError(f"{exc} (after {attempt} attempts)") from exc
                 raise
             time.sleep(0.4 * attempt)
@@ -703,7 +698,7 @@ def generate_with_fallback(
     except Exception as exc:
         errors.append(f"Responses API failed: {exc}")
         try:
-            fallback_client = get_openai_client(api_key)
+            fallback_client = get_xai_client(api_key)
             if cross_sector:
                 return generate_cross_sector_with_chat_completions(
                     client=fallback_client,
@@ -870,10 +865,10 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
 
-    api_key = get_openai_api_key(default="")
+    api_key = get_xai_api_key(default="")
     if not api_key:
         print(
-            "OPENAI_API_KEY must be set to generate a sector report.",
+            "XAI_API_KEY must be set to generate a sector report.",
             file=sys.stderr,
         )
         return 1
@@ -890,7 +885,7 @@ def main() -> int:
         print(str(exc), file=sys.stderr)
         return 1
 
-    client = get_openai_client(api_key)
+    client = get_xai_client(api_key)
     max_output_tokens = args.max_output_tokens or get_max_output_tokens_for_prompt(prompt_package)
 
     try:

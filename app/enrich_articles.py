@@ -4,7 +4,10 @@ import time
 import datetime
 import argparse
 from dotenv import load_dotenv
-from openai import APITimeoutError, OpenAI
+try:
+    from openai import APIConnectionError, APITimeoutError, InternalServerError, OpenAI, RateLimitError
+except ImportError:  # Legacy enrichment stays importable when the command center does not install this package.
+    APIConnectionError = APITimeoutError = InternalServerError = OpenAI = RateLimitError = None
 from sqlalchemy import text
 
 from app.db import get_engine, init_db
@@ -13,11 +16,6 @@ from app.runtime_secrets import get_openai_api_key
 from app.space_economy import classify_space_economy_article
 
 load_dotenv()
-
-try:
-    from openai import APIConnectionError, InternalServerError, RateLimitError
-except ImportError:
-    APIConnectionError = InternalServerError = RateLimitError = None
 
 
 MAX_API_ATTEMPTS = max(1, int(os.getenv("OPENAI_ENRICH_MAX_ATTEMPTS", "5")))

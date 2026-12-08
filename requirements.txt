@@ -1,11 +1,10 @@
-openai
 pandas
 sqlalchemy
 requests
 python-dotenv
 feedparser
 newspaper3k
-lxml<5
+lxml>=5.1.0
 lxml_html_clean
 streamlit>=1.39
 streamlit-autorefresh

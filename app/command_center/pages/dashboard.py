@@ -211,7 +211,7 @@ def _weekly_outputs(current_week, db_version: str) -> tuple[str, str]:
 
 
 def _load_cluster_source(api_key: str, current_week, db_version: str):
-    st.caption("Stored clusters come from the daily pipeline. Runtime clustering is optional and calls OpenAI.")
+    st.caption("Stored clusters come from the daily pipeline. Runtime clustering is optional and calls xAI.")
     if st.button("Compute runtime clusters for this week"):
         st.session_state["use_runtime_clusters"] = True
     previous_week = week_pair(current_week)[1]
@@ -224,7 +224,7 @@ def _load_cluster_source(api_key: str, current_week, db_version: str):
             st.error(API_KEY_MISSING_MESSAGE)
             st.stop()
         with st.status("Computing runtime clusters...", expanded=True) as status:
-            status.write("Reading this week's articles and asking OpenAI for themes.")
+            status.write("Reading this week's articles and asking xAI for themes.")
             cluster_df = load_runtime_clusters(current_week.isoformat(), api_key, db_version)
             status.update(label="Runtime clusters ready", state="complete")
         previous_cluster_df = load_stored_clusters(previous_week.isoformat(), db_version)
