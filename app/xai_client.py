@@ -22,6 +22,25 @@ XAI_API_URL = "https://api.x.ai/v1/responses"
 DEFAULT_REASONING_MODEL = "grok-4.7"
 DEFAULT_FAST_MODEL = "grok-4.3"
 DEFAULT_TIMEOUT_SECONDS = 90.0
+DEFAULT_REPORT_TIMEOUT_SECONDS = 300.0
+
+
+def report_timeout_seconds() -> float:
+    """Per-call timeout for long reasoning-model report generation.
+
+    ``XAI_TIMEOUT_SECONDS`` overrides the default. Other callers keep the
+    shorter ``DEFAULT_TIMEOUT_SECONDS`` unless they opt in here.
+    """
+    raw = (os.getenv("XAI_TIMEOUT_SECONDS") or "").strip()
+    if not raw:
+        return DEFAULT_REPORT_TIMEOUT_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        return DEFAULT_REPORT_TIMEOUT_SECONDS
+    if value <= 0:
+        return DEFAULT_REPORT_TIMEOUT_SECONDS
+    return value
 
 
 class XAIError(RuntimeError):

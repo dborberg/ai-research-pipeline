@@ -1,7 +1,15 @@
+import os
 import unittest
 from unittest.mock import MagicMock, patch
 
-from app.xai_client import XAIAuthError, XAIClient, XAITimeoutError, _message_text
+from app.xai_client import (
+    DEFAULT_TIMEOUT_SECONDS,
+    XAIAuthError,
+    XAIClient,
+    XAITimeoutError,
+    _message_text,
+    report_timeout_seconds,
+)
 
 
 class XAIClientTests(unittest.TestCase):
@@ -71,6 +79,31 @@ class XAIClientTests(unittest.TestCase):
             client = XAIClient("test-key", model="grok-4.7", max_retries=0)
             with self.assertRaises(XAITimeoutError):
                 client.generate(messages=[{"role": "user", "content": "hi"}])
+
+    def test_default_client_timeout_stays_short(self):
+        client = XAIClient("test-key")
+        self.assertEqual(client.timeout, DEFAULT_TIMEOUT_SECONDS)
+        self.assertEqual(DEFAULT_TIMEOUT_SECONDS, 90.0)
+
+    def test_report_timeout_defaults_to_300_and_honors_env(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("XAI_TIMEOUT_SECONDS", None)
+            self.assertEqual(report_timeout_seconds(), 300.0)
+        with patch.dict(os.environ, {"XAI_TIMEOUT_SECONDS": "180"}):
+            self.assertEqual(report_timeout_seconds(), 180.0)
+        with patch.dict(os.environ, {"XAI_TIMEOUT_SECONDS": "0"}):
+            self.assertEqual(report_timeout_seconds(), 300.0)
+        with patch.dict(os.environ, {"XAI_TIMEOUT_SECONDS": "not-a-number"}):
+            self.assertEqual(report_timeout_seconds(), 300.0)
+
+    def test_sector_report_client_uses_the_report_timeout_and_keeps_retries(self):
+        from scripts.generate_sector_report import GENERATION_ATTEMPTS, get_xai_client
+
+        with patch.dict(os.environ, {"XAI_TIMEOUT_SECONDS": "240"}):
+            client = get_xai_client("test-key")
+        self.assertEqual(client.timeout, 240.0)
+        self.assertEqual(client.max_retries, 0)
+        self.assertGreaterEqual(GENERATION_ATTEMPTS, 3)
 
 
 if __name__ == "__main__":

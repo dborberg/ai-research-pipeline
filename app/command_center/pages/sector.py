@@ -13,17 +13,11 @@ from app.command_center.constants import (
     DEFAULT_AUDIENCE,
     DEFAULT_TIME_HORIZON,
 )
-from app.command_center.generation import (
-    email_cross_sector_report,
-    email_sector_report,
-    generate_cross_sector_report_package,
-    generate_sector_report_package,
-)
-from app.command_center.preview import render_report_preview, render_validation_summary
+from app.command_center.jobs import enqueue_cross_sector_report, enqueue_sector_report
 from app.command_center.secrets import explain_generation_failure
 from app.command_center.ui_state import restore_widget_value, save_ui_state
 from scripts.generate_sector_report import DEFAULT_MODEL
-from scripts.render_prompt import get_cross_sector_report_mode_options, get_report_mode_options, normalize_sector_name
+from scripts.render_prompt import get_cross_sector_report_mode_options, get_report_mode_options
 from scripts.resolve_sector_focus import SECTOR_FOCUS_OPTIONS
 
 
@@ -50,15 +44,17 @@ def _apply_theme_preset() -> None:
         st.session_state["cross_sector_broad_theme"] = preset
 
 
-def _run_generation(status, action):
-    try:
-        result = action(status.write)
-    except Exception as exc:
-        status.update(label="Report generation failed", state="error")
-        st.error(explain_generation_failure(exc))
-        return None
-    status.update(label="Report ready", state="complete")
-    return result
+def _queue_result(job) -> None:
+    if job.status == "failed":
+        st.error(job.error or "Could not start the report worker.")
+        return
+    st.success(
+        "Report generation is running in the background. "
+        "You can leave this tab. The finished report appears under Report jobs and Saved Reports."
+    )
+    if job.parameters.get("send_email"):
+        st.caption("HTML reports are still emailed when generation finishes.")
+    st.caption(f"Job {job.id}")
 
 
 def _render_cross_sector_form(api_key: str) -> None:
@@ -101,56 +97,26 @@ def _render_cross_sector_form(api_key: str) -> None:
         st.error(API_KEY_MISSING_MESSAGE)
         return
 
-    with st.status("Generating cross-sector thematic report...", expanded=True) as status:
-        result = _run_generation(
-            status,
-            lambda progress: generate_cross_sector_report_package(
-                api_key=api_key,
-                broad_theme=broad_theme,
-                optional_subtheme=optional_subtheme,
-                ai_lens=ai_lens,
-                report_mode=report_mode,
-                time_horizon=time_horizon,
-                audience=audience_label,
-                include_small_cap_relevance=include_small_cap_relevance,
-                source_material=source_material,
-                model=model,
-                output_format=output_format,
-                on_progress=progress,
-            ),
+    try:
+        job = enqueue_cross_sector_report(
+            {
+                "broad_theme": broad_theme,
+                "optional_subtheme": optional_subtheme,
+                "ai_lens": ai_lens,
+                "report_mode": report_mode,
+                "time_horizon": time_horizon,
+                "audience": audience_label,
+                "include_small_cap_relevance": include_small_cap_relevance,
+                "source_material": source_material,
+                "model": model,
+                "output_format": output_format,
+                "send_email": output_format == "html",
+            }
         )
-    if result is None:
+    except Exception as exc:
+        st.error(explain_generation_failure(exc))
         return
-
-    if output_format == "html":
-        try:
-            email_cross_sector_report(broad_theme, str(result["report_mode"]), str(result["report"]))
-        except Exception as exc:
-            st.error(f"Cross-sector report generated locally, but email delivery failed: {exc}")
-        else:
-            st.success("Cross-sector thematic report generated, saved locally, and emailed.")
-    else:
-        st.success("Cross-sector thematic report generated locally.")
-
-    st.caption(f"Prompt saved to {result['prompt_path']}")
-    st.caption(f"Report saved to {result['report_path']}")
-    if output_format == "html":
-        st.caption("Email delivery uses the same Gmail environment variables as the production workflow: EMAIL_USER, EMAIL_PASSWORD, and EMAIL_TO.")
-    render_validation_summary(result.get("validation") or {})
-    with st.expander("Rendered Prompt Package", expanded=False):
-        st.code(str(result["prompt_package"]), language="markdown")
-    st.markdown("**Generated Report**")
-    if output_format == "html":
-        download_name = (
-            f"cross_sector_report_{normalize_sector_name(broad_theme)}_"
-            f"{normalize_sector_name(str(result['report_mode']))}.html"
-        )
-    else:
-        download_name = (
-            f"cross_sector_report_{normalize_sector_name(broad_theme)}_"
-            f"{normalize_sector_name(str(result['report_mode']))}.md"
-        )
-    render_report_preview(str(result["report"]), output_format, download_name, "download_cross_sector_report")
+    _queue_result(job)
 
 
 def _render_sector_form(api_key: str, state_path) -> None:
@@ -207,51 +173,27 @@ def _render_sector_form(api_key: str, state_path) -> None:
         st.error(API_KEY_MISSING_MESSAGE)
         return
 
-    with st.status("Generating sector report...", expanded=True) as status:
-        result = _run_generation(
-            status,
-            lambda progress: generate_sector_report_package(
-                api_key=api_key,
-                sector_key=sector_key,
-                industry_focus_key=industry_key,
-                report_mode=report_mode,
-                audience=audience,
-                time_horizon=time_horizon,
-                style_notes=style_notes,
-                theme=theme,
-                user_special_instructions=special_instructions,
-                model=model,
-                output_format=output_format,
-                on_progress=progress,
-            ),
-        )
-    if result is None:
-        return
     save_ui_state(state_path, {"sector_report_mode": report_mode})
-
-    if output_format == "html":
-        try:
-            email_sector_report(sector_key, str(result["report"]))
-        except Exception as exc:
-            st.error(f"Sector report generated locally, but email delivery failed: {exc}")
-        else:
-            st.success("Sector report generated, saved locally, and emailed.")
-    else:
-        st.success("Sector report generated locally.")
-
-    st.caption(f"Prompt saved to {result['prompt_path']}")
-    st.caption(f"Report saved to {result['report_path']}")
-    if output_format == "html":
-        st.caption("Email delivery uses the same Gmail environment variables as the production workflow: EMAIL_USER, EMAIL_PASSWORD, and EMAIL_TO.")
-    render_validation_summary(result.get("validation") or {})
-    with st.expander("Effective Special Instructions", expanded=False):
-        st.write(result["effective_special_instructions"] or "None provided.")
-    with st.expander("Rendered Prompt Package", expanded=False):
-        st.code(str(result["prompt_package"]), language="markdown")
-    st.markdown("**Generated Report**")
-    extension = "html" if output_format == "html" else "md"
-    download_name = f"sector_report_{normalize_sector_name(sector_key)}_{report_mode}.{extension}"
-    render_report_preview(str(result["report"]), output_format, download_name, "download_sector_report")
+    try:
+        job = enqueue_sector_report(
+            {
+                "sector_key": sector_key,
+                "industry_focus_key": industry_key,
+                "report_mode": report_mode,
+                "audience": audience,
+                "time_horizon": time_horizon,
+                "style_notes": style_notes,
+                "theme": theme,
+                "user_special_instructions": special_instructions,
+                "model": model,
+                "output_format": output_format,
+                "send_email": output_format == "html",
+            }
+        )
+    except Exception as exc:
+        st.error(explain_generation_failure(exc))
+        return
+    _queue_result(job)
 
 
 def render_sector_report_launcher(api_key: str, state_path) -> None:
