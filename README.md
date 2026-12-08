@@ -17,6 +17,20 @@ The system is intentionally simple and modular:
 - `.github/workflows/generate_sector_report.yml`: A manual GitHub Actions workflow that renders the prompt package, validates it, generates the report, emails it, and uploads both artifacts.
 - `examples/`: Sample assembled prompt packages for inspection.
 
+## AI Signal Command Center
+
+The local Streamlit app is `streamlit_app.py`. On a Mac it stays at `~/ai-research-pipeline`, uses the repo `venv/`, and is started and stopped by `launch_ai_signal_center.command` and `stop_ai_signal_center.command` (the AppleScript apps in `macos/` call those scripts). The app serves http://localhost:8510 and writes `logs/streamlit_app.pid`.
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+```
+
+Put `OPENAI_API_KEY` in the environment or in `.env`. Do not commit that file. Stored clusters still load when the key is missing. Sector reports, runtime clustering, and weekly replay need the key. Saved HTML and markdown reports, with their prompt packages, are written to `out/streamlit/` and can be reopened from the Saved Reports workspace.
+
+Report generation asks OpenAI for semantic HTML, then applies email styling in code. After generation, uncited figures, quotations, and source attributions are removed unless the same text is present in the supplied source material. Analysis is labeled as analysis.
+
 ## Runtime Secrets
 
 The production source of truth for runtime secrets is GCP Secret Manager.

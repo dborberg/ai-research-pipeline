@@ -231,7 +231,7 @@ def build_prompt_components(
     report_mode: str = DEFAULT_REPORT_MODE,
     industry_focus: str = "balanced",
     theme: str = "",
-) -> str:
+) -> dict[str, str]:
     normalized_report_mode = normalize_report_mode(report_mode)
     normalized_sector = normalize_sector_name(sector)
     sector_path = SECTORS_DIR / f"{normalized_sector}.md"

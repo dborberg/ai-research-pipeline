@@ -361,6 +361,9 @@ Style requirements:
 - Use concrete examples.
 - Make speculative scenarios clearly speculative.
 - Do not fabricate current products, partnerships, financial figures, adoption statistics, or regulatory claims.
+- Label scenario and interpretive prose with "Analysis:".
+- Do not invent numbers, quotations, company facts, or sources.
+- Label a current fact "Reported:" only when it is present in the supplied input and cited as `(Source: <name in that input>)`.
 - Do not imply speculative scenarios are already happening at scale unless the input explicitly supports that.
 - If a scenario is speculative, make that clear.
 - Do not cite companies unless they are provided in the input or are necessary as general context.

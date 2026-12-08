@@ -24,6 +24,7 @@ HEALTHCARE_REQUIRED_MARKERS = [
     "### D. In-Home Healthcare and Physical AI",
     "Do not let the report become mostly about documentation and administrative automation.",
 ]
+EVIDENCE_RULE_MARKER = "Do not invent numbers, quotations, company facts, or sources."
 
 
 def read_text(path: Path) -> str:
@@ -59,6 +60,29 @@ def validate_markers(text: str, markers: list[str]) -> list[str]:
     return missing
 
 
+def collect_validation_errors(prompt_text: str, sector_name: str) -> list[str]:
+    errors: list[str] = []
+    missing = validate_markers(prompt_text, REQUIRED_TOP_LEVEL_MARKERS)
+    if missing:
+        errors.append("Prompt package is missing required top-level sections:")
+        errors.extend(f"- {marker}" for marker in missing)
+
+    missing_evidence = validate_markers(prompt_text, [EVIDENCE_RULE_MARKER])
+    if missing_evidence:
+        errors.append("Prompt package is missing the evidence rule:")
+        errors.extend(f"- {marker}" for marker in missing_evidence)
+
+    normalized_sector = sector_name.strip().lower().replace(" ", "_").replace("-", "_")
+    if normalized_sector == "healthcare":
+        missing = validate_markers(prompt_text, HEALTHCARE_REQUIRED_MARKERS)
+        if missing:
+            errors.append(
+                "Healthcare prompt package failed validation. Missing required analytical pillars or guardrails:"
+            )
+            errors.extend(f"- {marker}" for marker in missing)
+    return errors
+
+
 def main() -> int:
     args = parse_args()
 
@@ -68,24 +92,11 @@ def main() -> int:
         print(str(exc), file=sys.stderr)
         return 1
 
-    missing = validate_markers(prompt_text, REQUIRED_TOP_LEVEL_MARKERS)
-    if missing:
-        print("Prompt package is missing required top-level sections:", file=sys.stderr)
-        for marker in missing:
-            print(f"- {marker}", file=sys.stderr)
+    errors = collect_validation_errors(prompt_text, args.sector_name)
+    if errors:
+        for line in errors:
+            print(line, file=sys.stderr)
         return 1
-
-    normalized_sector = args.sector_name.strip().lower().replace(" ", "_").replace("-", "_")
-    if normalized_sector == "healthcare":
-        missing = validate_markers(prompt_text, HEALTHCARE_REQUIRED_MARKERS)
-        if missing:
-            print(
-                "Healthcare prompt package failed validation. Missing required analytical pillars or guardrails:",
-                file=sys.stderr,
-            )
-            for marker in missing:
-                print(f"- {marker}", file=sys.stderr)
-            return 1
 
     print(f"Prompt package validation passed for sector '{args.sector_name}'.")
     return 0

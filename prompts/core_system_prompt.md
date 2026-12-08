@@ -105,6 +105,18 @@ Use exactly these sections and headings:
 - End with a concise synthesis of what matters most for investors.
 - State the clearest high-conviction conclusion and the biggest unresolved uncertainty.
 
+## Evidence Rules
+
+These rules are mandatory and override any request to sound more precise.
+
+- Do not invent numbers, quotations, company facts, or sources.
+- Do not infer statistics, market sizes, adoption rates, revenues, valuations, event dates, partnerships, or quotations that were not supplied in the source material.
+- Label analysis as analysis. Begin each analytical section with "Analysis:".
+- A current fact is allowed only when the supplied source material contains it and the sentence is labeled "Reported:" with an inline citation `(Source: <name that appears in the supplied material>)`.
+- If the supplied material does not contain the fact, write the point as analysis and omit the figure, quotation, and attribution.
+- Never fabricate a citation, URL, publication, speaker, or quote.
+- Time horizons such as 1-3 years and 3-7 years are framing, not reported facts.
+
 ## Quality Bar
 
 Before finalizing, check that the report:

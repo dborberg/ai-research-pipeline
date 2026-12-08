@@ -4,9 +4,9 @@
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import sys
+import time
 from html import escape, unescape
 from pathlib import Path
 from typing import Any
@@ -15,6 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from app.claim_guard import ClaimGuardResult, apply_claim_guard
 from app.runtime_secrets import get_openai_api_key
 
 
@@ -23,6 +24,7 @@ DEFAULT_MAX_OUTPUT_TOKENS = 2800
 FRONTIER_MAX_OUTPUT_TOKENS = 3600
 OPENAI_REQUEST_TIMEOUT_SECONDS = 90.0
 OPENAI_MAX_RETRIES = 5
+OPENAI_GENERATION_ATTEMPTS = 3
 DEFAULT_OUTPUT_FORMAT = "markdown"
 FRONTIER_REQUIRED_HEADINGS = [
     "Executive Summary",
@@ -73,6 +75,49 @@ def get_max_output_tokens_for_prompt(prompt_package: str) -> int:
     return DEFAULT_MAX_OUTPUT_TOKENS
 
 
+def is_transient_openai_error(exc: BaseException) -> bool:
+    status = getattr(exc, "status_code", None)
+    if status is not None:
+        return status in {408, 409, 429, 500, 502, 503, 504}
+    name = exc.__class__.__name__.lower()
+    if name in {"timeouterror", "apitimeouterror", "apiconnectionerror", "ratelimiterror", "internalservererror"}:
+        return True
+    text = str(exc).lower()
+    transient_tokens = (
+        "timeout",
+        "timed out",
+        "rate limit",
+        "ratelimit",
+        "429",
+        "500",
+        "502",
+        "503",
+        "504",
+        "overloaded",
+        "temporarily",
+        "connection reset",
+        "connection aborted",
+        "connection error",
+        "service unavailable",
+    )
+    return any(token in text for token in transient_tokens)
+
+
+def _retry_call(operation):
+    last_error = None
+    for attempt in range(1, OPENAI_GENERATION_ATTEMPTS + 1):
+        try:
+            return operation()
+        except Exception as exc:
+            last_error = exc
+            if attempt >= OPENAI_GENERATION_ATTEMPTS or not is_transient_openai_error(exc):
+                if attempt >= OPENAI_GENERATION_ATTEMPTS and is_transient_openai_error(exc):
+                    raise RuntimeError(f"{exc} (after {attempt} attempts)") from exc
+                raise
+            time.sleep(0.4 * attempt)
+    raise last_error
+
+
 def read_text(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8").strip()
@@ -93,8 +138,11 @@ def build_generation_user_prompt(sector_adapter: str, user_prompt: str, output_f
     if output_format == "html":
         output_instructions = (
             "Return only the finished report as complete HTML.\n"
-            "- Use semantic tags such as <html>, <body>, <h1>, <h2>, <p>, <ul>, and <li>.\n"
-            "- Make the HTML email-friendly with simple inline styling only.\n"
+            "- Use semantic tags such as <html>, <body>, <h1>, <h2>, <p>, <ul>, <ol>, and <li>.\n"
+            "- Do not include style, class, or id attributes. Email styling is applied after generation.\n"
+            "- Never place a heading inside a list item.\n"
+            "- Close every <ul> and <ol> before the next heading.\n"
+            "- Do not glue tags together. Every tag must end with > before the next tag begins.\n"
             "- Aim for the lower half of the allowed report length unless the prompt explicitly requires more detail.\n"
             "- Prioritize a complete report over extra detail if there is any risk of truncation.\n"
             "- Do not end with unfinished bullets, unfinished sentences, incomplete sections, or incomplete HTML.\n"
@@ -129,8 +177,11 @@ def build_cross_sector_generation_user_prompt(theme_context: str, user_prompt: s
     if output_format == "html":
         output_instructions = (
             "Return only the finished cross-sector thematic report as complete HTML.\n"
-            "- Use semantic tags such as <html>, <body>, <h1>, <h2>, <p>, <ul>, and <li>.\n"
-            "- Make the HTML email-friendly with simple inline styling only.\n"
+            "- Use semantic tags such as <html>, <body>, <h1>, <h2>, <p>, <ul>, <ol>, and <li>.\n"
+            "- Do not include style, class, or id attributes. Email styling is applied after generation.\n"
+            "- Never place a heading inside a list item.\n"
+            "- Close every <ul> and <ol> before the next heading.\n"
+            "- Do not glue tags together. Every tag must end with > before the next tag begins.\n"
             "- Aim for the lower half of the allowed report length unless the prompt explicitly requires more detail.\n"
             "- Prioritize a complete report over extra detail if there is any risk of truncation.\n"
             "- Do not end with unfinished bullets, unfinished sentences, incomplete sections, or incomplete HTML.\n"
@@ -252,21 +303,104 @@ def normalize_html_output(text: str) -> str:
     return repair_common_html_artifacts(body)
 
 
+_GLUED_TAG_RE = re.compile(r"(?is)<(?:h[1-6]|li|p|div|span|ul|ol|strong|em)\b[^<>]*<(?=[A-Za-z/!])")
+_LIST_OR_HEADING_RE = re.compile(r"(?is)<(/?)(ul|ol|h[1-6])\b[^<>]*>")
+_STYLE_ATTR_RE = re.compile(r"""(?is)\sstyle\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""")
+_LI_THEN_HEADING_RE = re.compile(r"(?is)<li\b[^<>]*>\s*(?=<h[1-6]\b)")
+_EMPTY_LIST_RE = re.compile(r"(?is)<(ol|ul)\b[^<>]*>\s*</\1>")
+_EMAIL_STYLES = {
+    "body": "font-family: Arial, sans-serif; font-size: 14px; line-height: 1.6; color: #111827; margin: 0; padding: 16px;",
+    "h1": "font-size: 22px; line-height: 1.3; margin: 0 0 12px 0; color: #111827;",
+    "h2": "font-size: 18px; line-height: 1.3; margin: 22px 0 8px 0; color: #111827;",
+    "h3": "font-size: 15px; line-height: 1.35; margin: 16px 0 6px 0; color: #111827;",
+    "p": "margin: 0 0 12px 0;",
+    "ul": "margin: 0 0 12px 20px; padding: 0;",
+    "ol": "margin: 0 0 12px 20px; padding: 0;",
+    "li": "margin: 0 0 6px 0;",
+}
+
+
+def _drop_glued_tags(text: str) -> str:
+    previous = None
+    current = text
+    while previous != current:
+        previous = current
+        current = _GLUED_TAG_RE.sub("<", current)
+    return current
+
+
+def _close_lists_before_headings(text: str) -> str:
+    text = _LI_THEN_HEADING_RE.sub("", text)
+    stack: list[str] = []
+    pieces: list[str] = []
+    cursor = 0
+    for match in _LIST_OR_HEADING_RE.finditer(text):
+        pieces.append(text[cursor:match.start()])
+        closing = match.group(1) == "/"
+        name = match.group(2).lower()
+        if name in {"ul", "ol"}:
+            if closing and name in stack:
+                while stack and stack[-1] != name:
+                    pieces.append(f"</{stack.pop()}>")
+                if stack and stack[-1] == name:
+                    stack.pop()
+            elif not closing:
+                stack.append(name)
+            pieces.append(match.group(0))
+        else:
+            if not closing:
+                while stack:
+                    pieces.append(f"</{stack.pop()}>")
+            pieces.append(match.group(0))
+        cursor = match.end()
+    pieces.append(text[cursor:])
+    while stack:
+        pieces.append(f"</{stack.pop()}>")
+    return "".join(pieces)
+
+
+def _apply_email_styles(text: str) -> str:
+    try:
+        from lxml import html as lhtml
+    except ModuleNotFoundError:
+        return text
+
+    parser = lhtml.HTMLParser(recover=True)
+    root = lhtml.fromstring(text, parser=parser)
+    for element in root.iter():
+        if not isinstance(element.tag, str):
+            continue
+        style = _EMAIL_STYLES.get(element.tag.lower())
+        if style:
+            element.set("style", style)
+    rendered = lhtml.tostring(root, encoding="unicode", method="html")
+    if "<html" not in rendered.lower():
+        rendered = f"<html>{rendered}</html>"
+    return rendered
+
+
 def repair_common_html_artifacts(text: str) -> str:
     repaired = text
-    repaired = re.sub(r"(?is)<h2\s+style<\s*h2\s+style=", '<h2 style=', repaired)
-    repaired = re.sub(r'(?is)<li[^<"]*style="[^"<]*<h2', '</ol>\n<h2', repaired)
-    repaired = re.sub(r'(?is)<li[^<]*<h2', '</ol>\n<h2', repaired)
-    repaired = re.sub(r'(?is)</ol>\s*</ol>', '</ol>', repaired)
-    repaired = re.sub(r'(?is)</ul>\s*</ul>', '</ul>', repaired)
-    return repaired
+    repaired = re.sub(
+        r"(?is)<h([1-6])\s+style<\s*h\1\s+style=(?:\"[^\"]*\"|'[^']*'|[^\s>]*)\s*>",
+        r"<h\1>",
+        repaired,
+    )
+    repaired = _drop_glued_tags(repaired)
+    repaired = _STYLE_ATTR_RE.sub("", repaired)
+    repaired = _close_lists_before_headings(repaired)
+    repaired = _EMPTY_LIST_RE.sub("", repaired)
+    repaired = re.sub(r"(?is)</ol>\s*</ol>", "</ol>", repaired)
+    repaired = re.sub(r"(?is)</ul>\s*</ul>", "</ul>", repaired)
+    return _apply_email_styles(repaired)
 
 
 def has_malformed_html_artifacts(text: str) -> bool:
     artifact_patterns = [
-        r"(?is)<h2\s+style<\s*h2\s+style=",
-        r'(?is)<li[^<"]*style="[^"<]*<h2',
-        r'(?is)<li[^<]*<h2',
+        r"(?is)<h[1-6]\s+style<\s*h[1-6]\s+style=",
+        r"(?is)<(?:h[1-6]|li|p|div|span|ul|ol)\b[^<>]*<(?=[A-Za-z/!])",
+        r"(?is)<li\b[^<>]*>\s*<h[1-6]\b",
+        r"(?is)<li\b[^<>]*<h[1-6]\b",
     ]
     return any(re.search(pattern, text) for pattern in artifact_patterns)
 
@@ -299,7 +433,7 @@ def parse_prompt_package(prompt_package: str) -> dict[str, str]:
 def strip_html_for_validation(text: str) -> str:
     stripped = re.sub(r"(?is)<script.*?>.*?</script>", " ", text)
     stripped = re.sub(r"(?is)<style.*?>.*?</style>", " ", stripped)
-    stripped = re.sub(r"(?i)<br\\s*/?>", "\n", stripped)
+    stripped = re.sub(r"(?i)<br\s*/?>", "\n", stripped)
     stripped = re.sub(r"</(p|div|h1|h2|h3|h4|h5|h6|li|section|article)>", "\n", stripped, flags=re.IGNORECASE)
     stripped = re.sub(r"<[^>]+>", " ", stripped)
     stripped = unescape(stripped)
@@ -314,7 +448,7 @@ def get_missing_frontier_headings(report_text: str) -> list[str]:
 
 
 def repair_frontier_report(
-    client: OpenAI,
+    client: Any,
     prompt_package: str,
     current_report: str,
     model: str,
@@ -323,10 +457,10 @@ def repair_frontier_report(
 ) -> str:
     format_instruction = "markdown"
     if output_format == "html":
-        format_instruction = "HTML suitable for email delivery"
+        format_instruction = "semantic HTML with no style attributes"
 
     required_headings = "\n".join(f"- {heading}" for heading in FRONTIER_REQUIRED_HEADINGS)
-    response = client.chat.completions.create(
+    response = _retry_call(lambda: client.chat.completions.create(
         model=model,
         messages=[
             {
@@ -355,12 +489,12 @@ def repair_frontier_report(
             },
         ],
         max_completion_tokens=max_output_tokens,
-    )
+    ))
     return extract_text_from_chat_completion(response)
 
 
 def generate_missing_frontier_sections(
-    client: OpenAI,
+    client: Any,
     prompt_package: str,
     current_report: str,
     missing_headings: list[str],
@@ -370,10 +504,10 @@ def generate_missing_frontier_sections(
 ) -> str:
     format_instruction = "markdown"
     if output_format == "html":
-        format_instruction = "HTML suitable for email delivery"
+        format_instruction = "semantic HTML with no style attributes"
 
     missing_heading_list = "\n".join(f"- {heading}" for heading in missing_headings)
-    response = client.chat.completions.create(
+    response = _retry_call(lambda: client.chat.completions.create(
         model=model,
         messages=[
             {
@@ -399,7 +533,7 @@ def generate_missing_frontier_sections(
             },
         ],
         max_completion_tokens=max_output_tokens,
-    )
+    ))
     return extract_text_from_chat_completion(response)
 
 
@@ -437,7 +571,7 @@ def append_missing_frontier_sections(
 
 
 def generate_with_responses_api(
-    client: OpenAI,
+    client: Any,
     system_prompt: str,
     sector_adapter: str,
     user_prompt: str,
@@ -445,17 +579,19 @@ def generate_with_responses_api(
     max_output_tokens: int,
     output_format: str,
 ) -> str:
-    response = client.responses.create(
-        model=model,
-        instructions=system_prompt,
-        input=build_generation_user_prompt(sector_adapter, user_prompt, output_format),
-        max_output_tokens=max_output_tokens,
+    response = _retry_call(
+        lambda: client.responses.create(
+            model=model,
+            instructions=system_prompt,
+            input=build_generation_user_prompt(sector_adapter, user_prompt, output_format),
+            max_output_tokens=max_output_tokens,
+        )
     )
     return extract_text_from_response(response)
 
 
 def generate_with_chat_completions(
-    client: OpenAI,
+    client: Any,
     system_prompt: str,
     sector_adapter: str,
     user_prompt: str,
@@ -463,32 +599,27 @@ def generate_with_chat_completions(
     max_output_tokens: int,
     output_format: str,
 ) -> str:
-    format_instruction = "finished markdown report"
-    if output_format == "html":
-        format_instruction = (
-            "complete HTML report suitable for email delivery, using semantic HTML "
-            "tags and simple inline styling, with no markdown fences"
+    response = _retry_call(
+        lambda: client.chat.completions.create(
+            model=model,
+            messages=[
+                {
+                    "role": "system",
+                    "content": system_prompt,
+                },
+                {
+                    "role": "user",
+                    "content": build_generation_user_prompt(sector_adapter, user_prompt, output_format),
+                },
+            ],
+            max_completion_tokens=max_output_tokens,
         )
-
-    response = client.chat.completions.create(
-        model=model,
-        messages=[
-            {
-                "role": "system",
-                "content": system_prompt,
-            },
-            {
-                "role": "user",
-                "content": build_generation_user_prompt(sector_adapter, user_prompt, output_format),
-            },
-        ],
-        max_completion_tokens=max_output_tokens,
     )
     return extract_text_from_chat_completion(response)
 
 
 def generate_cross_sector_with_responses_api(
-    client: OpenAI,
+    client: Any,
     system_prompt: str,
     theme_context: str,
     user_prompt: str,
@@ -496,17 +627,19 @@ def generate_cross_sector_with_responses_api(
     max_output_tokens: int,
     output_format: str,
 ) -> str:
-    response = client.responses.create(
-        model=model,
-        instructions=system_prompt,
-        input=build_cross_sector_generation_user_prompt(theme_context, user_prompt, output_format),
-        max_output_tokens=max_output_tokens,
+    response = _retry_call(
+        lambda: client.responses.create(
+            model=model,
+            instructions=system_prompt,
+            input=build_cross_sector_generation_user_prompt(theme_context, user_prompt, output_format),
+            max_output_tokens=max_output_tokens,
+        )
     )
     return extract_text_from_response(response)
 
 
 def generate_cross_sector_with_chat_completions(
-    client: OpenAI,
+    client: Any,
     system_prompt: str,
     theme_context: str,
     user_prompt: str,
@@ -514,21 +647,186 @@ def generate_cross_sector_with_chat_completions(
     max_output_tokens: int,
     output_format: str,
 ) -> str:
-    response = client.chat.completions.create(
-        model=model,
-        messages=[
-            {
-                "role": "system",
-                "content": system_prompt,
-            },
-            {
-                "role": "user",
-                "content": build_cross_sector_generation_user_prompt(theme_context, user_prompt, output_format),
-            },
-        ],
-        max_completion_tokens=max_output_tokens,
+    response = _retry_call(
+        lambda: client.chat.completions.create(
+            model=model,
+            messages=[
+                {
+                    "role": "system",
+                    "content": system_prompt,
+                },
+                {
+                    "role": "user",
+                    "content": build_cross_sector_generation_user_prompt(theme_context, user_prompt, output_format),
+                },
+            ],
+            max_completion_tokens=max_output_tokens,
+        )
     )
     return extract_text_from_chat_completion(response)
+
+
+def generate_with_fallback(
+    *,
+    client: Any,
+    api_key: str,
+    model: str,
+    max_output_tokens: int,
+    output_format: str,
+    system_prompt: str,
+    user_prompt: str,
+    sector_adapter: str = "",
+    theme_context: str = "",
+    cross_sector: bool = False,
+) -> str:
+    errors: list[str] = []
+    try:
+        if cross_sector:
+            return generate_cross_sector_with_responses_api(
+                client=client,
+                system_prompt=system_prompt,
+                theme_context=theme_context,
+                user_prompt=user_prompt,
+                model=model,
+                max_output_tokens=max_output_tokens,
+                output_format=output_format,
+            )
+        return generate_with_responses_api(
+            client=client,
+            system_prompt=system_prompt,
+            sector_adapter=sector_adapter,
+            user_prompt=user_prompt,
+            model=model,
+            max_output_tokens=max_output_tokens,
+            output_format=output_format,
+        )
+    except Exception as exc:
+        errors.append(f"Responses API failed: {exc}")
+        try:
+            fallback_client = get_openai_client(api_key)
+            if cross_sector:
+                return generate_cross_sector_with_chat_completions(
+                    client=fallback_client,
+                    system_prompt=system_prompt,
+                    theme_context=theme_context,
+                    user_prompt=user_prompt,
+                    model=model,
+                    max_output_tokens=max_output_tokens,
+                    output_format=output_format,
+                )
+            return generate_with_chat_completions(
+                client=fallback_client,
+                system_prompt=system_prompt,
+                sector_adapter=sector_adapter,
+                user_prompt=user_prompt,
+                model=model,
+                max_output_tokens=max_output_tokens,
+                output_format=output_format,
+            )
+        except Exception as fallback_exc:
+            errors.append(f"Chat Completions fallback failed: {fallback_exc}")
+            raise RuntimeError("\n".join(errors)) from fallback_exc
+
+
+def grounding_text_for_package(prompt_package: str) -> str:
+    chunks: list[str] = []
+    for heading in ("Sector Adapter", "Theme Context"):
+        try:
+            chunks.append(extract_prompt_package_section(prompt_package, heading))
+        except RuntimeError:
+            continue
+    try:
+        user_prompt = extract_prompt_package_section(prompt_package, "User Prompt")
+    except RuntimeError:
+        user_prompt = ""
+    ignored = {"none provided.", "none specified.", "none supplied.", "not requested."}
+    patterns = (
+        r"(?im)^[ \t>*-]*Special instructions:\s*(.+)$",
+        r"(?im)^[ \t>*-]*Specific thematic focus, if any:\s*(.+)$",
+        r"(?im)^[ \t>*-]*Style notes:\s*(.+)$",
+        r"(?is)Additional Source Material or Theme Adapter:\s*(.*)$",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, user_prompt)
+        if not match:
+            continue
+        value = match.group(1).strip()
+        if value.casefold() in ignored:
+            continue
+        chunks.append(value)
+    return "\n".join(chunk for chunk in chunks if chunk.strip())
+
+
+def finalize_generated_report(
+    *,
+    report: str,
+    output_format: str,
+    prompt_package: str,
+    client: Any,
+    model: str,
+    max_output_tokens: int,
+    source_text: str = "",
+    repair_frontier: bool = False,
+) -> tuple[str, ClaimGuardResult, list[str]]:
+    if output_format == "html":
+        report = normalize_html_output(report)
+    else:
+        report = normalize_markdown_output(report)
+
+    missing_headings: list[str] = []
+    if repair_frontier:
+        missing_headings = get_missing_frontier_headings(report)
+        malformed_html = output_format == "html" and has_malformed_html_artifacts(report)
+        if missing_headings or malformed_html:
+            try:
+                repaired = repair_frontier_report(
+                    client=client,
+                    prompt_package=prompt_package,
+                    current_report=report,
+                    model=model,
+                    output_format=output_format,
+                    max_output_tokens=max_output_tokens,
+                )
+            except Exception:
+                repaired = ""
+            if repaired:
+                if output_format == "html":
+                    report = normalize_html_output(repaired)
+                else:
+                    report = normalize_markdown_output(repaired)
+                missing_headings = get_missing_frontier_headings(report)
+        if missing_headings:
+            additions = generate_missing_frontier_sections(
+                client=client,
+                prompt_package=prompt_package,
+                current_report=report,
+                missing_headings=missing_headings,
+                model=model,
+                output_format=output_format,
+                max_output_tokens=max_output_tokens,
+            )
+            report = append_missing_frontier_sections(
+                current_report=report,
+                missing_sections=additions,
+                output_format=output_format,
+            )
+            if output_format == "html":
+                report = normalize_html_output(report)
+            else:
+                report = normalize_markdown_output(report)
+            missing_headings = get_missing_frontier_headings(report)
+
+    if output_format == "html" and has_malformed_html_artifacts(report):
+        report = repair_common_html_artifacts(report)
+
+    guard = apply_claim_guard(
+        report,
+        source_text or grounding_text_for_package(prompt_package),
+        output_format,
+    )
+    if repair_frontier:
+        missing_headings = get_missing_frontier_headings(guard.text)
+    return guard.text, guard, missing_headings
 
 
 def parse_args() -> argparse.Namespace:
@@ -593,83 +891,39 @@ def main() -> int:
         return 1
 
     client = get_openai_client(api_key)
-    generation_errors: list[str] = []
     max_output_tokens = args.max_output_tokens or get_max_output_tokens_for_prompt(prompt_package)
 
     try:
-        report = generate_with_responses_api(
+        report = generate_with_fallback(
             client=client,
-            system_prompt=prompt_components["system_prompt"],
-            sector_adapter=prompt_components["sector_adapter"],
-            user_prompt=prompt_components["user_prompt"],
+            api_key=api_key,
             model=args.model,
             max_output_tokens=max_output_tokens,
             output_format=args.output_format,
+            system_prompt=prompt_components["system_prompt"],
+            sector_adapter=prompt_components["sector_adapter"],
+            user_prompt=prompt_components["user_prompt"],
         )
-    except Exception as exc:
-        generation_errors.append(f"Responses API failed: {exc}")
-        try:
-            client = get_openai_client(api_key)
-            report = generate_with_chat_completions(
-                client=client,
-                system_prompt=prompt_components["system_prompt"],
-                sector_adapter=prompt_components["sector_adapter"],
-                user_prompt=prompt_components["user_prompt"],
-                model=args.model,
-                max_output_tokens=max_output_tokens,
-                output_format=args.output_format,
-            )
-        except Exception as fallback_exc:
-            generation_errors.append(f"Chat Completions fallback failed: {fallback_exc}")
-            print("\n".join(generation_errors), file=sys.stderr)
-            return 1
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
 
-    if args.output_format == "html":
-        report = normalize_html_output(report)
-    else:
-        report = normalize_markdown_output(report)
-
-    if is_frontier_prompt_package(prompt_package):
-        missing_headings = get_missing_frontier_headings(report)
-        malformed_html = args.output_format == "html" and has_malformed_html_artifacts(report)
-        if missing_headings or malformed_html:
-            try:
-                repaired = repair_frontier_report(
-                    client=client,
-                    prompt_package=prompt_package,
-                    current_report=report,
-                    model=args.model,
-                    output_format=args.output_format,
-                    max_output_tokens=max_output_tokens,
-                )
-            except Exception:
-                repaired = ""
-            if repaired:
-                if args.output_format == "html":
-                    report = normalize_html_output(repaired)
-                else:
-                    report = normalize_markdown_output(repaired)
-                missing_headings = get_missing_frontier_headings(report)
-                malformed_html = args.output_format == "html" and has_malformed_html_artifacts(report)
-        if missing_headings:
-            additions = generate_missing_frontier_sections(
-                client=client,
-                prompt_package=prompt_package,
-                current_report=report,
-                missing_headings=missing_headings,
-                model=args.model,
-                output_format=args.output_format,
-                max_output_tokens=max_output_tokens,
-            )
-            report = append_missing_frontier_sections(
-                current_report=report,
-                missing_sections=additions,
-                output_format=args.output_format,
-            )
-            if args.output_format == "html":
-                report = normalize_html_output(report)
-            else:
-                report = normalize_markdown_output(report)
+    report, guard, missing_headings = finalize_generated_report(
+        report=report,
+        output_format=args.output_format,
+        prompt_package=prompt_package,
+        client=client,
+        model=args.model,
+        max_output_tokens=max_output_tokens,
+        repair_frontier=is_frontier_prompt_package(prompt_package),
+    )
+    if guard.notes:
+        print("Citation check: " + " ".join(guard.notes), file=sys.stderr)
+    if missing_headings:
+        print(
+            "Frontier report is missing required headings: " + ", ".join(missing_headings),
+            file=sys.stderr,
+        )
 
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
