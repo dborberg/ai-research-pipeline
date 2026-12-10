@@ -68,6 +68,8 @@ def _save_package(
     model: str,
     guard: ClaimGuardResult,
     missing_headings: list[str],
+    ambition: str = "",
+    time_horizon: str = "",
 ) -> None:
     prompt_path.write_text(prompt_package, encoding="utf-8")
     report_path.write_text(report.rstrip() + "\n", encoding="utf-8")
@@ -80,6 +82,8 @@ def _save_package(
         output_format=output_format,
         model=model,
         validation=_validation_payload(guard, missing_headings),
+        ambition=ambition,
+        time_horizon=time_horizon,
     )
 
 
@@ -95,6 +99,7 @@ def generate_sector_report_package(
     user_special_instructions: str,
     model: str,
     output_format: str,
+    ambition: str = "",
     on_progress=None,
 ) -> dict[str, object]:
     def progress(message: str) -> None:
@@ -123,10 +128,12 @@ def generate_sector_report_package(
         style_notes=style_notes,
         special_instructions=effective_special_instructions,
         theme=theme,
+        ambition=ambition,
     )
     prompt_package = str(prompt_components["prompt_package"])
+    normalized_mode = str(prompt_components["report_mode"])
     client = get_xai_client(api_key)
-    max_output_tokens = get_max_output_tokens_for_mode(report_mode)
+    max_output_tokens = get_max_output_tokens_for_mode(normalized_mode)
 
     progress("Calling xAI. The Responses API is tried first, then Chat Completions.")
     report = generate_with_fallback(
@@ -149,14 +156,14 @@ def generate_sector_report_package(
         model=model or DEFAULT_MODEL,
         max_output_tokens=max_output_tokens,
         source_text=grounding_text_for_package(prompt_package),
-        repair_frontier=report_mode == "frontier_possibilities",
+        repair_frontier=normalized_mode == "frontier_possibilities",
     )
-    if report_mode == "frontier_possibilities" and missing_headings:
+    if normalized_mode == "frontier_possibilities" and missing_headings:
         missing = ", ".join(missing_headings)
         raise RuntimeError(f"Frontier report validation failed. Missing required headings: {missing}")
 
     progress("Saving the prompt and the report.")
-    prompt_path, report_path = _output_paths(f"{sector_key}_{report_mode}", output_format)
+    prompt_path, report_path = _output_paths(f"{sector_key}_{normalized_mode}", output_format)
     _save_package(
         prompt_package=prompt_package,
         report=final_text,
@@ -164,11 +171,13 @@ def generate_sector_report_package(
         report_path=report_path,
         kind="sector",
         subject=sector_key,
-        report_mode=report_mode,
+        report_mode=normalized_mode,
         output_format=output_format,
         model=model or DEFAULT_MODEL,
         guard=guard,
         missing_headings=missing_headings,
+        ambition=str(prompt_components.get("ambition") or ""),
+        time_horizon=time_horizon if normalized_mode == "frontier_possibilities" else "",
     )
     return {
         "prompt_package": prompt_package,

@@ -29,6 +29,8 @@ class SavedReport:
     report_mode: str
     repaired: bool
     validation: dict
+    ambition: str = ""
+    time_horizon: str = ""
 
 
 def meta_path_for(report_path: Path) -> Path:
@@ -79,6 +81,8 @@ def list_saved_reports(output_dir: Path) -> list[SavedReport]:
         repaired = bool(match.group("repaired"))
         meta_path = meta_path_for(path)
         meta = _read_meta(meta_path)
+        ambition = str(meta.get("ambition") or "")
+        time_horizon = str(meta.get("time_horizon") or "")
         prompt_path = prompt_path_for(path)
         if not prompt_path.exists():
             recorded_prompt = str(meta.get("prompt_file") or "")
@@ -89,6 +93,8 @@ def list_saved_reports(output_dir: Path) -> list[SavedReport]:
         pieces = [stamp.strftime("%Y-%m-%d %H:%M"), label_subject]
         if report_mode:
             pieces.append(report_mode)
+        if ambition:
+            pieces.append(ambition)
         pieces.append("html" if path.suffix.lower() == ".html" else "markdown")
         if repaired:
             pieces.append("repaired copy")
@@ -105,6 +111,8 @@ def list_saved_reports(output_dir: Path) -> list[SavedReport]:
                 report_mode=report_mode,
                 repaired=repaired,
                 validation=meta.get("validation") if isinstance(meta.get("validation"), dict) else {},
+                ambition=ambition,
+                time_horizon=time_horizon,
             )
         )
     return sorted(reports, key=lambda item: (item.modified, item.report_path.name), reverse=True)
@@ -120,6 +128,8 @@ def write_report_metadata(
     output_format: str,
     model: str,
     validation: dict,
+    ambition: str = "",
+    time_horizon: str = "",
 ) -> Path:
     meta_path = meta_path_for(report_path)
     payload = {
@@ -133,5 +143,18 @@ def write_report_metadata(
         "prompt_file": prompt_path.name,
         "validation": validation,
     }
+    if ambition:
+        payload["ambition"] = ambition
+    if time_horizon:
+        payload["time_horizon"] = time_horizon
     meta_path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
     return meta_path
+
+
+def saved_report_metadata_line(report: SavedReport) -> str:
+    pieces: list[str] = []
+    if report.ambition:
+        pieces.append(f"Ambition: {report.ambition}")
+    if report.time_horizon:
+        pieces.append(f"Time horizon: {report.time_horizon}")
+    return " · ".join(pieces)

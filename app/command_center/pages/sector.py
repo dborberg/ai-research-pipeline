@@ -11,8 +11,9 @@ from app.command_center.constants import (
     CROSS_SECTOR_THEME_PRESETS,
     CROSS_SECTOR_TIME_HORIZON_OPTIONS,
     DEFAULT_AUDIENCE,
-    DEFAULT_TIME_HORIZON,
+    default_time_horizon_for_mode,
 )
+from scripts.frontier_mode import DEFAULT_FRONTIER_AMBITION, FRONTIER_AMBITION_LEVELS, frontier_job_parameters
 from app.command_center.jobs import enqueue_cross_sector_report, enqueue_sector_report
 from app.command_center.secrets import explain_generation_failure
 from app.command_center.ui_state import restore_widget_value, save_ui_state
@@ -145,16 +146,47 @@ def _render_sector_form(api_key: str, state_path) -> None:
     report_mode_options = get_report_mode_options()
     report_mode_values = list(report_mode_options.keys())
     restore_widget_value(state_path, "sector_report_mode", report_mode_values[0], report_mode_values)
-    with st.form("sector_report_launcher_form"):
-        report_mode = st.selectbox(
-            "Select report type",
-            options=report_mode_values,
-            format_func=lambda value: report_mode_options[value],
-            key="sector_report_mode",
-            help="Choose whether to generate an investment-oriented sector report or a more imaginative frontier use-case report.",
+    report_mode = st.selectbox(
+        "Select report type",
+        options=report_mode_values,
+        format_func=lambda value: report_mode_options[value],
+        key="sector_report_mode",
+        help="Choose whether to generate an investment-oriented sector report or a more imaginative frontier use-case report.",
+    )
+    save_ui_state(state_path, {"sector_report_mode": report_mode})
+    ambition = ""
+    if report_mode == "frontier_possibilities":
+        restore_widget_value(
+            state_path,
+            "sector_frontier_ambition",
+            DEFAULT_FRONTIER_AMBITION,
+            list(FRONTIER_AMBITION_LEVELS),
         )
+        ambition = st.selectbox(
+            "Ambition",
+            options=list(FRONTIER_AMBITION_LEVELS),
+            key="sector_frontier_ambition",
+            help=(
+                "Grounded gives the 1-3, 3-7, and 10+ year windows comparable space. "
+                "Bold, the default, makes the 10+ year end state the centerpiece. "
+                "Moonshot pushes that end state further. All three still refuse invented facts."
+            ),
+        )
+        save_ui_state(state_path, {"sector_frontier_ambition": ambition})
+    horizon_default = default_time_horizon_for_mode(report_mode)
+    horizon_help = (
+        "Frontier reports include a 10+ year end state. Ambition changes which window leads."
+        if report_mode == "frontier_possibilities"
+        else "Near-term and medium-term window for the investable report."
+    )
+    with st.form("sector_report_launcher_form"):
         audience = st.text_input("Audience", value=DEFAULT_AUDIENCE)
-        time_horizon = st.text_input("Time Horizon", value=DEFAULT_TIME_HORIZON)
+        time_horizon = st.text_input(
+            "Time Horizon",
+            value=horizon_default,
+            key=f"sector_time_horizon_{report_mode}",
+            help=horizon_help,
+        )
         theme = st.text_input(
             "Specific thematic focus, if any",
             value="",
@@ -173,7 +205,6 @@ def _render_sector_form(api_key: str, state_path) -> None:
         st.error(API_KEY_MISSING_MESSAGE)
         return
 
-    save_ui_state(state_path, {"sector_report_mode": report_mode})
     try:
         job = enqueue_sector_report(
             {
@@ -188,6 +219,7 @@ def _render_sector_form(api_key: str, state_path) -> None:
                 "model": model,
                 "output_format": output_format,
                 "send_email": output_format == "html",
+                **frontier_job_parameters(report_mode, ambition),
             }
         )
     except Exception as exc:

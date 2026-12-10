@@ -112,7 +112,7 @@ def clean_plain_text(text: str, source_text: str, result: ClaimGuardResult) -> s
     return _tidy(cleaned)
 
 
-def _evidence_summary() -> str:
+def _leading_evidence_summary() -> str:
     return (
         "Analysis: interpretive statements in this report are analysis, not reported fact. "
         "Specific figures, quotations, and source attributions are kept only when that same "
@@ -121,25 +121,55 @@ def _evidence_summary() -> str:
     )
 
 
+def _closing_evidence_summary() -> str:
+    return (
+        "Forward-looking sections are scenarios, not reported facts. "
+        "Figures, quotations, and source attributions are kept only when that same text "
+        "appears in the supplied source material."
+    )
+
+
+def _html_banner(summary: str, *, closing: bool) -> str:
+    margin = "16px 0 0 0" if closing else "0 0 16px 0"
+    padding = "" if closing else " padding: 10px 12px; background: #f8fafc; border: 1px solid #e5e7eb;"
+    return (
+        f'<p data-evidence-note="true" style="margin: {margin};{padding}">'
+        f"<strong>Evidence note.</strong> {escape(summary)}</p>"
+    )
+
+
 def _insert_html_banner(html_text: str) -> str:
     if _EVIDENCE_NOTE_MARKER in html_text:
         return html_text
-    banner = (
-        '<p data-evidence-note="true" style="margin: 0 0 16px 0; padding: 10px 12px; '
-        'background: #f8fafc; border: 1px solid #e5e7eb;">'
-        f"<strong>Evidence note.</strong> {escape(_evidence_summary())}</p>"
-    )
+    banner = _html_banner(_leading_evidence_summary(), closing=False)
     match = re.search(r"(?is)<body[^>]*>", html_text)
     if match:
         return html_text[: match.end()] + banner + html_text[match.end() :]
     return banner + html_text
 
 
+def _append_html_banner(html_text: str) -> str:
+    if _EVIDENCE_NOTE_MARKER in html_text:
+        return html_text
+    banner = _html_banner(_closing_evidence_summary(), closing=True)
+    match = re.search(r"(?is)</body>", html_text)
+    if match:
+        return html_text[: match.start()] + banner + html_text[match.start() :]
+    return html_text + banner
+
+
 def _insert_markdown_banner(text: str) -> str:
     if _MARKDOWN_NOTE_MARKER in text:
         return text
-    banner = f"{_MARKDOWN_NOTE_MARKER} {_evidence_summary()}\n\n"
+    banner = f"{_MARKDOWN_NOTE_MARKER} {_leading_evidence_summary()}\n\n"
     return banner + text
+
+
+def _append_markdown_banner(text: str) -> str:
+    if _MARKDOWN_NOTE_MARKER in text:
+        return text
+    banner = f"\n\n{_MARKDOWN_NOTE_MARKER} {_closing_evidence_summary()}\n"
+    return text.rstrip() + banner
 
 
 def _clean_html(html_text: str, source_text: str, result: ClaimGuardResult) -> str:
@@ -156,12 +186,25 @@ def _clean_html(html_text: str, source_text: str, result: ClaimGuardResult) -> s
     return "".join(clean_part(part, index) for index, part in enumerate(parts))
 
 
-def apply_claim_guard(text: str, source_text: str, output_format: str) -> ClaimGuardResult:
+def apply_claim_guard(
+    text: str,
+    source_text: str,
+    output_format: str,
+    *,
+    evidence_note: str = "leading",
+) -> ClaimGuardResult:
+    """Strip uncited figures, quotations, and citations.
+
+    ``evidence_note="leading"`` keeps the investable-report banner at the top.
+    ``evidence_note="closing"`` is for frontier mode: one line at the end, so
+    scenario prose is not prefixed and the disclaimer does not open the report.
+    """
     result = ClaimGuardResult(text=text or "")
+    closing = evidence_note == "closing"
     if output_format == "html":
         cleaned = _clean_html(result.text, source_text, result)
-        result.text = _insert_html_banner(cleaned)
+        result.text = _append_html_banner(cleaned) if closing else _insert_html_banner(cleaned)
     else:
         cleaned = clean_plain_text(result.text, source_text, result)
-        result.text = _insert_markdown_banner(cleaned)
+        result.text = _append_markdown_banner(cleaned) if closing else _insert_markdown_banner(cleaned)
     return result
