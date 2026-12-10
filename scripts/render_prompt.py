@@ -8,8 +8,20 @@ import sys
 from pathlib import Path
 
 try:
+    from .frontier_mode import (
+        default_time_horizon_for_mode,
+        frontier_ambition_posture,
+        normalize_frontier_ambition,
+        rewrite_frontier_sector_adapter,
+    )
     from .resolve_sector_focus import SECTOR_FOCUS_OPTIONS, normalize_token
 except ImportError:  # pragma: no cover - script execution path
+    from frontier_mode import (
+        default_time_horizon_for_mode,
+        frontier_ambition_posture,
+        normalize_frontier_ambition,
+        rewrite_frontier_sector_adapter,
+    )
     from resolve_sector_focus import SECTOR_FOCUS_OPTIONS, normalize_token
 
 
@@ -231,6 +243,7 @@ def build_prompt_components(
     report_mode: str = DEFAULT_REPORT_MODE,
     industry_focus: str = "balanced",
     theme: str = "",
+    ambition: str = "",
 ) -> dict[str, str]:
     normalized_report_mode = normalize_report_mode(report_mode)
     normalized_sector = normalize_sector_name(sector)
@@ -251,6 +264,11 @@ def build_prompt_components(
     normalized_audience = audience.strip() or "financial advisors and investment professionals"
     normalized_style_notes = style_notes.strip() or "None provided."
     normalized_special_instructions = special_instructions.strip() or "None provided."
+    ambition_level = ""
+    ambition_posture = ""
+    if normalized_report_mode == "frontier_possibilities":
+        ambition_level = normalize_frontier_ambition(ambition)
+        ambition_posture = frontier_ambition_posture(ambition_level)
 
     replacements = {
         "sector_name": sector,
@@ -268,17 +286,24 @@ def build_prompt_components(
         "style_notes": normalized_style_notes,
         "special_instructions": normalized_special_instructions,
         "report_mode_label": get_report_mode_label(normalized_report_mode),
+        "ambition_level": ambition_level,
+        "ambition_posture": ambition_posture,
     }
 
     system_prompt = read_text(get_system_prompt_path(normalized_report_mode))
     sector_prompt = read_text(sector_path)
+    if normalized_report_mode == "frontier_possibilities":
+        sector_prompt = rewrite_frontier_sector_adapter(sector_prompt)
     user_template = render_template(read_text(get_user_template_path(normalized_report_mode)), replacements)
+    report_mode_section = get_report_mode_label(normalized_report_mode)
+    if ambition_level:
+        report_mode_section = f"{report_mode_section}\n\nAmbition: {ambition_level}"
 
     prompt_package = "\n\n".join(
         [
             "# Prompt Package",
             f"## Selected Sector\n\n{sector}",
-            f"## Report Mode\n\n{get_report_mode_label(normalized_report_mode)}",
+            f"## Report Mode\n\n{report_mode_section}",
             "## System Prompt\n\n" + system_prompt,
             "## Sector Adapter\n\n" + sector_prompt,
             "## User Prompt\n\n" + user_template,
@@ -291,6 +316,7 @@ def build_prompt_components(
         "sector_adapter": sector_prompt,
         "user_prompt": user_template,
         "report_mode": normalized_report_mode,
+        "ambition": ambition_level,
     }
 
 
@@ -370,6 +396,7 @@ def build_prompt_package(
     report_mode: str = DEFAULT_REPORT_MODE,
     industry_focus: str = "balanced",
     theme: str = "",
+    ambition: str = "",
 ) -> str:
     return str(
         build_prompt_components(
@@ -381,6 +408,7 @@ def build_prompt_package(
             report_mode=report_mode,
             industry_focus=industry_focus,
             theme=theme,
+            ambition=ambition,
         )["prompt_package"]
     )
 
@@ -407,8 +435,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--time-horizon",
         dest="time_horizon",
-        default="1-3 years and 3-7 years",
-        help="Time horizon to emphasize in the report.",
+        default=None,
+        help=(
+            "Time horizon to emphasize. Defaults to 1-3 years and 3-7 years, "
+            "or the frontier default that includes a 10+ year end state."
+        ),
+    )
+    parser.add_argument(
+        "--ambition",
+        default=None,
+        help="Frontier ambition: Grounded, Bold, or Moonshot. Defaults to Bold. Ignored for other report modes.",
     )
     parser.add_argument(
         "--style-notes",
@@ -475,15 +511,17 @@ def main() -> int:
         return 1
 
     try:
+        time_horizon = args.time_horizon or default_time_horizon_for_mode(normalized_report_mode)
         prompt_package = build_prompt_package(
             sector=sector_name,
             audience=args.audience,
-            time_horizon=args.time_horizon,
+            time_horizon=time_horizon,
             style_notes=args.style_notes,
             special_instructions=args.special_instructions,
             report_mode=normalized_report_mode,
             industry_focus=args.industry_focus,
             theme=args.theme,
+            ambition=args.ambition or "",
         )
     except (FileNotFoundError, ValueError) as exc:
         print(str(exc), file=sys.stderr)

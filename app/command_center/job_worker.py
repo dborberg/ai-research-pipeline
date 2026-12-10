@@ -80,6 +80,7 @@ def _run_sector(store: JobStore, job: JobRecord) -> JobOutcome:
         user_special_instructions=str(parameters.get("user_special_instructions") or ""),
         model=str(parameters.get("model") or ""),
         output_format=str(parameters["output_format"]),
+        ambition=str(parameters.get("ambition") or ""),
         on_progress=lambda message: _progress(store, job.id, message),
     )
     email_error = None

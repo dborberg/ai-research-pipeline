@@ -22,27 +22,31 @@ from app.xai_client import XAIClient, reasoning_model_name, report_timeout_secon
 
 DEFAULT_MODEL = reasoning_model_name()
 DEFAULT_MAX_OUTPUT_TOKENS = 2800
-FRONTIER_MAX_OUTPUT_TOKENS = 3600
+FRONTIER_MAX_OUTPUT_TOKENS = 6400
 GENERATION_ATTEMPTS = 3
 DEFAULT_OUTPUT_FORMAT = "markdown"
 FRONTIER_REQUIRED_HEADINGS = [
     "Executive Summary",
     "The Big Shift",
+    "End State: What the Sector Could Look Like",
     "Near-Term Possibilities: From Assistance to New Workflows",
     "Medium-Term Possibilities: New Capabilities That Do Not Exist at Scale Today",
-    "Most Frontier Ideas Worth Watching",
     "Frontier Scenario: A Day in the Life",
-    "Reality Check",
-    "Most Important Boundaries",
+    "Risks and Gating Factors",
     "Bottom Line",
 ]
 FRONTIER_SECTION_BUDGET_GUIDANCE = (
-    "Keep the overall report concise enough to finish cleanly. "
-    "Use 2-3 short paragraphs for Executive Summary, 1-2 compact paragraphs for The Big Shift, "
-    "exactly 4 concise but complete Near-Term use cases, exactly 5 concise but ambitious and fully completed Medium-Term use cases, "
-    "exactly 3 concise Most Frontier Ideas Worth Watching entries, 2-3 short paragraphs for Frontier Scenario: A Day in the Life, "
-    "1 concise paragraph or tight bullets for Reality Check, 4-6 brief bullets for Most Important Boundaries, "
-    "and 2-4 short paragraphs for Bottom Line. Do not leave any use case or frontier idea truncated or missing one of its required fields."
+    "Keep the overall report concise enough to finish cleanly, and make the end state the longest section. "
+    "Use 2 short paragraphs for Executive Summary, leading with the 10+ year end state. "
+    "Use 1-2 compact paragraphs for The Big Shift. "
+    "Provide exactly 4 end-state scenarios under 'End State: What the Sector Could Look Like', each with a seed signal, "
+    "what it could look like, why it matters, what has to be true, and signposts to watch. "
+    "Provide exactly 3 concise Near-Term use cases and exactly 3 Medium-Term use cases with the same fields. "
+    "Use 2-4 short paragraphs for Frontier Scenario: A Day in the Life. "
+    "Use one consolidated Risks and Gating Factors section. Do not hedge each scenario. "
+    "Do not prefix sections or paragraphs with 'Analysis:'. "
+    "Use 2 short paragraphs for Bottom Line. "
+    "If length is a risk, shorten the near-term and medium-term sections before shortening the end state."
 )
 
 
@@ -472,8 +476,10 @@ def repair_frontier_report(
                     f"Rewrite it in {format_instruction} using exactly these headings:\n"
                     f"{required_headings}\n\n"
                     "Keep the report grounded, sector-specific, and complete. "
+                    "Keep the 10+ year end state as the centerpiece. "
                     f"{FRONTIER_SECTION_BUDGET_GUIDANCE} "
                     "Do not leave any section unfinished. "
+                    "Do not prefix sections or paragraphs with 'Analysis:'. "
                     "Do not add fabricated products, partnerships, financial figures, adoption statistics, or regulatory claims.\n\n"
                     "Prompt package:\n"
                     f"{prompt_package}\n\n"
@@ -518,7 +524,8 @@ def generate_missing_frontier_sections(
                     f"{missing_heading_list}\n\n"
                     f"{FRONTIER_SECTION_BUDGET_GUIDANCE} "
                     "Keep the output concise, grounded, and internally consistent with the existing report. "
-                    "Do not restate earlier sections. Do not fabricate products, partnerships, financial figures, adoption statistics, or regulatory claims.\n\n"
+                    "Do not restate earlier sections. Do not prefix sections or paragraphs with 'Analysis:'. "
+                    "Do not fabricate products, partnerships, financial figures, adoption statistics, or regulatory claims.\n\n"
                     "Prompt package:\n"
                     f"{prompt_package}\n\n"
                     "Existing report:\n"
@@ -813,10 +820,12 @@ def finalize_generated_report(
     if output_format == "html" and has_malformed_html_artifacts(report):
         report = repair_common_html_artifacts(report)
 
+    evidence_note = "closing" if is_frontier_prompt_package(prompt_package) else "leading"
     guard = apply_claim_guard(
         report,
         source_text or grounding_text_for_package(prompt_package),
         output_format,
+        evidence_note=evidence_note,
     )
     if repair_frontier:
         missing_headings = get_missing_frontier_headings(guard.text)

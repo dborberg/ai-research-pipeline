@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from scripts.frontier_mode import (
+    FRONTIER_DEFAULT_TIME_HORIZON,
+    INVESTABLE_DEFAULT_TIME_HORIZON,
+    default_time_horizon_for_mode,
+)
 
 DEFAULT_AUDIENCE = "financial advisors and investment professionals"
-DEFAULT_TIME_HORIZON = "1-3 years and 3-7 years"
+DEFAULT_TIME_HORIZON = INVESTABLE_DEFAULT_TIME_HORIZON
 API_KEY_MISSING_MESSAGE = (
     "XAI_API_KEY is not set. Add it to the environment or a local .env file. "
     "Stored dashboard clusters still load. Sector reports, runtime clustering, and weekly replay "

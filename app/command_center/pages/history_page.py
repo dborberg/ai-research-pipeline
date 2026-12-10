@@ -7,7 +7,7 @@ from pathlib import Path
 import streamlit as st
 
 from app.command_center.generation import STREAMLIT_OUTPUT_DIR
-from app.command_center.history import list_saved_reports
+from app.command_center.history import list_saved_reports, saved_report_metadata_line
 from app.command_center.pages.jobs import OPEN_SAVED_REPORT_KEY
 from app.command_center.preview import render_report_preview, render_validation_summary
 
@@ -35,6 +35,9 @@ def render_saved_reports(output_dir: Path | None = None) -> None:
     selected = next(report for report in reports if report.label == selected_label)
     report_text = selected.report_path.read_text(encoding="utf-8", errors="replace")
     st.caption(f"Report file: {selected.report_path.name}")
+    metadata_line = saved_report_metadata_line(selected)
+    if metadata_line:
+        st.caption(metadata_line)
     if selected.prompt_path is not None:
         st.caption(f"Prompt file: {selected.prompt_path.name}")
     render_validation_summary(selected.validation)
