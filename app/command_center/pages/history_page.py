@@ -8,6 +8,7 @@ import streamlit as st
 
 from app.command_center.generation import STREAMLIT_OUTPUT_DIR
 from app.command_center.history import list_saved_reports
+from app.command_center.pages.jobs import OPEN_SAVED_REPORT_KEY
 from app.command_center.preview import render_report_preview, render_validation_summary
 
 
@@ -21,7 +22,7 @@ def render_saved_reports(output_dir: Path | None = None) -> None:
         return
 
     labels = [report.label for report in reports]
-    requested = st.session_state.pop("open_saved_report", None)
+    requested = st.session_state.pop(OPEN_SAVED_REPORT_KEY, None)
     if requested:
         wanted_name = Path(str(requested)).name
         for report in reports:

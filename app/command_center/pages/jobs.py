@@ -7,6 +7,7 @@ from pathlib import Path
 
 import streamlit as st
 
+from app.command_center.constants import WORKSPACE_OPTIONS
 from app.command_center.jobs import (
     ACTIVE_STATUSES,
     KIND_WEEKLY_REPLAY,
@@ -15,6 +16,11 @@ from app.command_center.jobs import (
     list_recent_jobs,
     recover_stale_jobs,
 )
+
+
+PENDING_WORKSPACE_KEY = "pending_workspace_view"
+OPEN_SAVED_REPORT_KEY = "open_saved_report"
+SAVED_REPORTS_WORKSPACE = "Saved Reports"
 
 
 def _display_path(path: Path) -> str:
@@ -50,10 +56,24 @@ def _status_label(status: str) -> str:
     return f"<span style='color:{color};font-weight:600'>{label}</span>"
 
 
-def _open_saved_report(job: JobRecord) -> None:
-    st.session_state["workspace_view"] = "Saved Reports"
-    st.session_state["open_saved_report"] = job.result_path
-    st.rerun(scope="app")
+def apply_pending_workspace() -> None:
+    """Apply a queued workspace change before the workspace radio is created.
+
+    Streamlit rejects writes to ``workspace_view`` after that radio exists.
+    Open report only records the destination; ``main`` applies it first.
+    """
+    pending = st.session_state.pop(PENDING_WORKSPACE_KEY, None)
+    if isinstance(pending, str) and pending in WORKSPACE_OPTIONS:
+        st.session_state["workspace_view"] = pending
+
+
+def _queue_open_saved_report(result_path: str) -> None:
+    st.session_state[PENDING_WORKSPACE_KEY] = SAVED_REPORTS_WORKSPACE
+    st.session_state[OPEN_SAVED_REPORT_KEY] = result_path
+
+
+def _reveal_replay(job_id: str) -> None:
+    st.session_state[f"reveal_job_{job_id}"] = True
 
 
 def _render_replay_detail(job: JobRecord) -> None:
@@ -101,8 +121,12 @@ def _render_job(job: JobRecord) -> None:
             return
         if job.kind == KIND_WEEKLY_REPLAY:
             st.caption(_display_path(Path(job.result_path)) if job.result_path else "Replay finished.")
-            if st.button("Open replay", key=f"open_job_{job.id}"):
-                st.session_state[f"reveal_job_{job.id}"] = True
+            st.button(
+                "Open replay",
+                key=f"open_job_{job.id}",
+                on_click=_reveal_replay,
+                args=(job.id,),
+            )
             if st.session_state.get(f"reveal_job_{job.id}"):
                 _render_replay_detail(job)
             return
@@ -111,10 +135,18 @@ def _render_job(job: JobRecord) -> None:
             st.caption("The job finished without a report path.")
             return
         st.caption(_display_path(report_path))
-        if report_path.exists() and st.button("Open report", key=f"open_job_{job.id}"):
-            _open_saved_report(job)
-        elif not report_path.exists():
+        if not report_path.exists():
             st.caption("The report file is no longer in Saved Reports.")
+            return
+        if st.button(
+            "Open report",
+            key=f"open_job_{job.id}",
+            on_click=_queue_open_saved_report,
+            args=(str(report_path),),
+        ):
+            # The click may have rerun only this fragment. A full rerun lets
+            # main() apply the queued workspace before the radio is created.
+            st.rerun(scope="app")
 
 
 def _render_job_list(jobs: list[JobRecord]) -> None:
