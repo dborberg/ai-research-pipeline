@@ -334,6 +334,96 @@ class NotificationTests(unittest.TestCase):
         self.assertIn("AI Signal Command Center", command[2])
 
 
+class OpenReportNavigationTests(unittest.TestCase):
+    def test_open_report_switches_to_the_saved_report_without_crashing(self):
+        report_dir = REPO_ROOT / "out" / "streamlit"
+        report_dir.mkdir(parents=True, exist_ok=True)
+        report_path = report_dir / "report_open_report_fix_investment_implications_20260101_010203.md"
+        state_path = REPO_ROOT / "data" / "streamlit_ui_state.json"
+        backup = state_path.read_text(encoding="utf-8") if state_path.exists() else None
+        try:
+            report_path.write_text("Analysis: open this saved report.\n", encoding="utf-8")
+            with TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                script = """
+import json
+import os
+from pathlib import Path
+os.environ["XAI_API_KEY"] = ""
+os.environ["AI_SIGNAL_DISABLE_GCP_SECRETS"] = "1"
+os.environ["AI_SIGNAL_DISABLE_AUTOREFRESH"] = "1"
+os.environ["AI_SIGNAL_DISABLE_NOTIFICATIONS"] = "1"
+os.environ["DB_URL"] = "sqlite:///%s"
+os.environ["AI_SIGNAL_JOBS_DB"] = %r
+from app.command_center.history import list_saved_reports
+from app.command_center.jobs import JobStore
+report_path = Path(%r)
+state_path = Path(%r)
+state_path.parent.mkdir(parents=True, exist_ok=True)
+state_path.write_text(json.dumps({"workspace_view": "Signal Dashboard"}), encoding="utf-8")
+store = JobStore(Path(os.environ["AI_SIGNAL_JOBS_DB"]))
+job = store.create(kind="sector", label="Open report fix", parameters={"sector_key": "healthcare"})
+store.mark_running(job.id, os.getpid())
+store.mark_done(
+    job.id,
+    result_path=str(report_path),
+    prompt_path=None,
+    email_error=None,
+    result_detail=None,
+)
+expected = next(item.label for item in list_saved_reports(report_path.parent) if item.report_path.name == report_path.name)
+from streamlit.testing.v1 import AppTest
+app = AppTest.from_file(%r, default_timeout=60)
+app.run()
+def _fail(message):
+    details = []
+    if app.exception:
+        details.append("exception=" + " | ".join(str(item.value) for item in app.exception))
+    details.append("buttons=" + ", ".join(str(getattr(item, "key", "")) for item in app.button))
+    raise SystemExit(message + " :: " + " ; ".join(details))
+if app.exception:
+    _fail("App failed before Open report")
+button = next((item for item in app.button if item.key == "open_job_" + job.id), None)
+if button is None:
+    _fail("Open report button was not rendered")
+button.click().run()
+if app.exception:
+    _fail("Open report crashed")
+workspace = next((item for item in app.radio if item.key == "workspace_view"), None)
+if workspace is None or workspace.value != "Saved Reports":
+    _fail("Workspace did not switch: " + repr(None if workspace is None else workspace.value))
+choice = next((item for item in app.selectbox if item.key == "saved_report_choice"), None)
+if choice is None or choice.value != expected:
+    _fail("Saved report was not selected: " + repr(None if choice is None else choice.value) + " expected " + expected)
+caption_text = " ".join(getattr(item, "value", "") for item in app.caption)
+if report_path.name not in caption_text:
+    _fail("Selected report file was not shown: " + caption_text)
+print("OPEN_REPORT_OK")
+""" % (
+                    str(root / "app.db"),
+                    str(root / "jobs.sqlite"),
+                    str(report_path),
+                    str(state_path),
+                    str(REPO_ROOT / "streamlit_app.py"),
+                )
+                completed = subprocess.run(
+                    [sys.executable, "-c", script],
+                    cwd=REPO_ROOT,
+                    text=True,
+                    capture_output=True,
+                    timeout=120,
+                )
+            self.assertEqual(completed.returncode, 0, completed.stdout + "\n" + completed.stderr)
+            self.assertIn("OPEN_REPORT_OK", completed.stdout)
+        finally:
+            report_path.unlink(missing_ok=True)
+            if backup is None:
+                if state_path.exists():
+                    state_path.unlink()
+            else:
+                state_path.write_text(backup, encoding="utf-8")
+
+
 class StopScriptTests(unittest.TestCase):
     def test_stop_script_stops_worker_pids_without_changing_the_launcher(self):
         launch = (REPO_ROOT / "launch_ai_signal_center.command").read_text(encoding="utf-8")
